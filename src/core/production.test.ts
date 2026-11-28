@@ -245,6 +245,48 @@ describe("runLines (gdd 5.1, 3.1)", () => {
 	});
 });
 
+describe("runLines uptime and limit (gdd 5.1)", () => {
+	it("reports uptime 1 and no limit for a fed line", () => {
+		const s = withLines(mine, 2);
+		expect(runLines(s, 1, ones).lines).toEqual([
+			{ recipe: mine.recipe, uptime: 1, limit: null },
+		]);
+	});
+
+	it("reports the input-limited share and the scarce input", () => {
+		const s = withLines(brass, 1);
+		s.run.stock[brassIn.resource] = brassIn.qty / 4; // a quarter of one cycle
+		const [line] = runLines(s, brass.time, ones).lines;
+		expect(line.uptime).toBeCloseTo(1 / 4);
+		expect(line.limit).toBe(brassIn.resource);
+	});
+
+	it("reports uptime 0 for a starved line and cap for one at its cap", () => {
+		const starved = withLines(brass, 1);
+		expect(runLines(starved, 1, ones).lines).toEqual([
+			{ recipe: brass.recipe, uptime: 0, limit: brassIn.resource },
+		]);
+		const full = withLines(mine, 1);
+		full.run.stock[ore] = cap(full, ore);
+		expect(runLines(full, 1, ones).lines).toEqual([
+			{ recipe: mine.recipe, uptime: 0, limit: "cap" },
+		]);
+	});
+
+	it("leaves out recipes with no running building", () => {
+		const s = withLines(brass, 1);
+		s.run.buildings[0].pause = 1;
+		expect(runLines(s, 1, ones).lines).toEqual([]);
+	});
+
+	it("is what tick returns", () => {
+		const s = withLines(mine, 1);
+		expect(tick(s, balance.clock[0])).toEqual([
+			{ recipe: mine.recipe, uptime: 1, limit: null },
+		]);
+	});
+});
+
 const upgrade = (name: string) => {
 	const row = balance.upgrades.find((u) => u.upgrade === name);
 	if (!row) throw new Error(`Upgrades: no ${name}`);

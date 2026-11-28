@@ -141,9 +141,15 @@ export const runs = (
 // line sees what earlier lines made this tick. Each line runs at the share its
 // inputs in stock and the room under its main output's cap allow. Lines with
 // output "Mana" feed the grid: their mana is returned, not stored or counted.
-// Returns mana made and mana drawn (mana/s × uptime) for the grid (Task 11).
+// Returns mana made and mana drawn (mana/s × uptime) for the grid (Task 11),
+// and each running recipe's uptime (its share) and what limited it.
+export type Line = {
+	recipe: string;
+	uptime: number;
+	limit: string | null; // an input resource, "cap" (its output's) or null
+};
 export const runLines = (state: State, dt: number, f: Factors) => {
-	const flow = { made: 0, drawn: 0 };
+	const flow = { made: 0, drawn: 0, lines: [] as Line[] };
 	const unstaffed = { ...f, apprentice: 1 };
 	// One pass over buildings, grouped by recipe in instance order.
 	const byRecipe = new Map<string, Building[]>();
@@ -172,13 +178,17 @@ export const runLines = (state: State, dt: number, f: Factors) => {
 		}
 		if (!(cycles > 0)) continue;
 		let share = 1;
-		for (const i of r.inputs)
-			share = Math.min(
-				share,
-				(state.run.stock[i.resource] ?? 0) / (i.qty * cycles),
-			);
+		let limit: string | null = null;
+		for (const i of r.inputs) {
+			const s = (state.run.stock[i.resource] ?? 0) / (i.qty * cycles);
+			if (s < share) [share, limit] = [s, i.resource];
+		}
 		const mana = r.output === MANA;
-		if (!mana) share = Math.min(share, room(state, r.output) / out);
+		if (!mana) {
+			const s = room(state, r.output) / out;
+			if (s < share) [share, limit] = [s, "cap"];
+		}
+		flow.lines.push({ recipe: r.recipe, uptime: Math.max(0, share), limit });
 		if (!(share > 0)) continue;
 		spend(
 			state.run.stock,

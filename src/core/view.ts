@@ -18,6 +18,7 @@ import {
 	nextCost,
 	recruitCost,
 } from "./cost.ts";
+import { foundryView } from "./foundry.ts";
 import { JAR_CAPACITY, MANA_JAR, manaFlow } from "./mana.ts";
 import { effectiveOverchannel } from "./overchannel.ts";
 import {
@@ -27,8 +28,8 @@ import {
 	multipliers,
 	upgradeBonus,
 } from "./production.ts";
-import { MAX_BUILDINGS, MAX_FLOORS, type State, TICK } from "./state.ts";
-import { tick } from "./step.ts";
+import { MAX_BUILDINGS, MAX_FLOORS, type State } from "./state.ts";
+import { type NextTick, nextTick } from "./step.ts";
 import { FLOOR_ROW, floorUse, isInert, newBuilding, spaceOf } from "./tower.ts";
 
 export type Screen =
@@ -110,6 +111,7 @@ export const shellView = (state: State) => {
 	const crew = apprentices(state);
 	const left = leftS(state.time, phase);
 	const floors = floorUse(state);
+	const next = nextTick(state); // one copy ticked per publish, shared
 	return {
 		mana: {
 			made: grid.made,
@@ -130,7 +132,8 @@ export const shellView = (state: State) => {
 			inS: (u.at - state.time) / 1000,
 		})),
 		nav: nav(state),
-		tower: towerView(state),
+		tower: towerView(state, next),
+		foundry: foundryView(state, next, grid.factor),
 	};
 };
 
@@ -160,17 +163,6 @@ const drillRecipes = balance.recipes.filter((r) => r.building === STAR_DRILL);
 const BULK = [1, 10]; // GDD 3.2 ×1 and ×10; ×max follows
 const hand = balance.globals["Hand mining"];
 const handUnit = hand.unit ?? "";
-
-// Units each resource gains from buildings in the next tick, from a real tick
-// on a copy, so shortages, pauses and caps match what the tower will do.
-const madeNextTick = (state: State) => {
-	const copy = structuredClone(state);
-	tick(copy, phaseAt(copy.time));
-	const out: Record<string, number> = {};
-	for (const [k, v] of Object.entries(copy.run.produced))
-		out[k] = (v - (state.run.produced[k] ?? 0)) / (TICK / 1000);
-	return out;
-};
 
 const floorRow = balance.buildings.find((b) => b.building === FLOOR_ROW);
 if (!floorRow) throw new Error(`Buildings: no ${FLOOR_ROW}`);
@@ -414,7 +406,8 @@ const recruitView = (state: State) => {
 };
 
 // Buildings screen view model (GDD 4.3): the floor stack and the Orbit.
-export const towerView = (state: State) => {
+// Drill rates are units gained from buildings in `next`.
+export const towerView = (state: State, next: NextTick = nextTick(state)) => {
 	const run = state.run;
 	const done = new Set(state.unlocked);
 	const drills = run.buildings.filter((b) => b.type === STAR_DRILL);
@@ -429,7 +422,7 @@ export const towerView = (state: State) => {
 			ok: open && n > 0 && n <= room && affordable(run.stock, costs),
 		};
 	};
-	const made = madeNextTick(state);
+	const made = next.made;
 	const stockOf = (r: string) => ({
 		stock: run.stock[r] ?? 0,
 		cap: cap(state, r),

@@ -7,8 +7,8 @@ import { type Phase, phaseAt } from "./clock.ts";
 import { atLeast } from "./cost.ts";
 import { baseMana, chargeJars, manaFlowRun } from "./mana.ts";
 import { advanceSurge, effectiveOverchannel } from "./overchannel.ts";
-import { MANA, runLines } from "./production.ts";
-import { type State, TICK } from "./state.ts";
+import { type Line, MANA, runLines } from "./production.ts";
+import { type Counts, type State, TICK } from "./state.ts";
 import { updateUnlocks } from "./unlocks.ts";
 
 export const TICK_S = TICK / 1000;
@@ -18,8 +18,8 @@ const capTicks = Math.floor(
 	(balance.globals["Offline cap"].value * 3_600_000) / TICK,
 );
 
-// One tick of TICK_S seconds in `phase`.
-export const tick = (state: State, phase: Phase): void => {
+// One tick of TICK_S seconds in `phase`. Returns its lines' uptimes.
+export const tick = (state: State, phase: Phase): Line[] => {
 	const dt = TICK_S;
 	const run = state.run;
 	const dry = manaFlowRun(state, phase);
@@ -57,6 +57,7 @@ export const tick = (state: State, phase: Phase): void => {
 	run.elapsed += dt;
 	if (atLeast(run.elapsed, cycleS)) run.milestones.clockCycle = true;
 	updateUnlocks(state);
+	return lines.lines;
 };
 
 // Advances `state` in place to the last whole tick before `now`. Returns ms
@@ -79,3 +80,23 @@ export const step = (
 	}
 	return { simulated: (ticks - skipped) * TICK, skipped: skipped * TICK };
 };
+
+// Per-second change of one real tick on a copy, so views match what the tower
+// will do (shortages, pauses, caps), with that tick's lines. `state` is untouched.
+export const nextTick = (state: State) => {
+	const copy = structuredClone(state);
+	const lines = tick(copy, phaseAt(copy.time));
+	const delta = (after: Counts, before: Counts) => {
+		const out: Counts = {};
+		for (const k of new Set([...Object.keys(after), ...Object.keys(before)]))
+			out[k] = ((after[k] ?? 0) - (before[k] ?? 0)) / TICK_S;
+		return out;
+	};
+	return {
+		lines,
+		made: delta(copy.run.produced, state.run.produced),
+		net: delta(copy.run.stock, state.run.stock),
+	};
+};
+
+export type NextTick = ReturnType<typeof nextTick>;

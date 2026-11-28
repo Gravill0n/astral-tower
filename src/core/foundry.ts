@@ -35,6 +35,8 @@ export const FOUNDRY_TYPES = [
 const crews = new Map(
 	balance.buildings.map((b) => [b.building, b.apprentices]),
 );
+const recipeOrder = new Map(balance.recipes.map((r, i) => [r.recipe, i]));
+const order = (recipe: string) => recipeOrder.get(recipe) ?? 0;
 const foundryResources = balance.resources
 	.filter((r) => r.module === "Foundry")
 	.map((r) => r.resource);
@@ -99,6 +101,7 @@ export const foundryView = (
 				return {
 					recipe: r.recipe,
 					count: list.length,
+					running,
 					uptime,
 					limit: line?.limit ?? null,
 					formula: {
@@ -116,6 +119,8 @@ export const foundryView = (
 					},
 					// Mana feeds the grid, with no stock or cap (top bar figures).
 					output: r.output === MANA ? null : stockOf(r.output),
+					// Set below, once every row's demand is known.
+					helper: null as { building: string; count: number } | null,
 				};
 			});
 			return {
@@ -131,8 +136,44 @@ export const foundryView = (
 			};
 		},
 	);
+	// Bottleneck and ratio helper (5.3), over rows in Recipes-tab order.
+	const all = sections
+		.flatMap((s) => s.rows.map((row) => ({ row, type: s.type })))
+		.sort((a, b) => order(a.row.recipe) - order(b.row.recipe));
+	const producers = (resource: string) =>
+		all.filter((x) => x.row.output?.resource === resource);
+	const live = (x: (typeof all)[number]) => lines.has(x.row.recipe);
+	const starved = all.flatMap(({ row }) =>
+		row.limit !== null && row.limit !== "cap" && row.uptime < 1 - EPSILON
+			? [{ row, input: row.limit }]
+			: [],
+	);
+	for (const { row, input } of starved) {
+		// ponytail: no running producer falls back to the first open one.
+		const p = producers(input).find(live) ?? producers(input)[0];
+		if (!p || !(p.row.per.makes > 0)) continue;
+		const demand = all.reduce(
+			(n, { row: r }) =>
+				n +
+				r.running *
+					r.per.uses
+						.filter((u) => u.resource === input)
+						.reduce((m, u) => m + u.rate, 0),
+			0,
+		);
+		const supply = next.made[input] ?? 0;
+		const count = (demand - supply) / p.row.per.makes;
+		// Never "+0 × …": nothing to add means no helper.
+		if (count > EPSILON) row.helper = { building: p.type, count };
+	}
+	// Lowest uptime first; a stable sort keeps Recipes-tab order on ties.
+	const worst = starved.sort((a, b) => a.row.uptime - b.row.uptime)[0];
+	const bottleneck = worst
+		? (producers(worst.input).find(live)?.row.recipe ?? worst.row.recipe)
+		: null;
 	return {
 		sections,
+		bottleneck,
 		// Every Foundry resource in stock, produced this run, or changing.
 		ratios: foundryResources
 			.filter(

@@ -4,7 +4,7 @@ import { phaseAt } from "./clock.ts";
 import { FOUNDRY_TYPES, type FoundryView, foundryView } from "./foundry.ts";
 import { cap } from "./production.ts";
 import { newGame, type State, TICK } from "./state.ts";
-import { tick } from "./step.ts";
+import { nextTick, tick } from "./step.ts";
 import { isInert, newBuilding } from "./tower.ts";
 import { shellView } from "./view.ts";
 
@@ -177,5 +177,98 @@ describe("foundryView (gdd 5.1, 5.3)", () => {
 	it("rides in shellView as foundry", () => {
 		const s = chain(100);
 		expect(shellView(s).foundry).toEqual(foundryView(s));
+	});
+});
+
+describe("bottleneck and ratio helper (gdd 5.3)", () => {
+	const bench = recipe("Runeplates");
+	const frame = recipe("Floor frame");
+	const attune = recipe("Attune crystals");
+	// `drills` on Ember ore, 3 Crucibles, no ore in stock.
+	const starved = (drills: number): State => {
+		const s = chain(0);
+		s.run.buildings = s.run.buildings.slice(4 - drills);
+		return s;
+	};
+
+	it("is null when every row runs at full uptime", () => {
+		const v = foundryView(chain(100));
+		expect(v.bottleneck).toBeNull();
+		for (const r of v.sections.flatMap((x) => x.rows))
+			expect(r.helper).toBeNull();
+	});
+
+	it("never picks a row stopped by its output cap", () => {
+		const s = chain(100);
+		s.run.stock[brass.output] = cap(s, brass.output);
+		const v = foundryView(s);
+		expect(row(v, brass.recipe).limit).toBe("cap");
+		expect(v.bottleneck).toBeNull();
+		expect(row(v, brass.recipe).helper).toBeNull();
+	});
+
+	it("glows the drills feeding starved Crucibles, with the drills to add", () => {
+		const v = foundryView(starved(1));
+		expect(v.bottleneck).toBe(mine.recipe);
+		// Hand calculation from the sheet: 3 Crucibles' ore demand less 1
+		// drill's supply, over 1 drill's rate (every factor is 1 here).
+		const [ore] = brass.inputs;
+		const drill = mine.outQty / mine.time;
+		const demand = (3 * ore.qty) / brass.time;
+		expect(row(v, brass.recipe).helper).toEqual({
+			building: DRILL,
+			count: expect.closeTo((demand - drill) / drill),
+		});
+	});
+
+	it("gives a drill count that brings the Crucibles to full uptime", () => {
+		const n = foundryView(starved(1))
+			.sections.flatMap((x) => x.rows)
+			.find((r) => r.recipe === brass.recipe)?.helper?.count;
+		if (n === undefined) throw new Error("no helper");
+		const up = (drills: number) =>
+			row(foundryView(starved(drills)), brass.recipe).uptime;
+		expect(up(1 + Math.ceil(n))).toBeCloseTo(1);
+		expect(up(Math.ceil(n))).toBeLessThan(1);
+	});
+
+	it("gives no helper when supply already meets demand", () => {
+		const s = starved(1);
+		const next = nextTick(s);
+		next.made[mine.output] = 100; // supply far above the Crucibles' demand
+		const r = row(foundryView(s, next), brass.recipe);
+		expect(r.uptime).toBeLessThan(1);
+		expect(r.helper).toBeNull();
+	});
+
+	it("glows the Crucibles feeding a starved Bench", () => {
+		const s = chain(100);
+		s.unlocked.push(`buildings/${bench.building}`);
+		for (let i = 0; i < 4; i++)
+			s.run.buildings.push(newBuilding(bench.building, bench.recipe));
+		const v = foundryView(s);
+		expect(row(v, bench.recipe).limit).toBe(brass.output);
+		expect(v.bottleneck).toBe(brass.recipe);
+		expect(row(v, bench.recipe).helper?.building).toBe(CRUCIBLE);
+	});
+
+	it("glows the starved row itself when its input has no running producer", () => {
+		const s = chain(100);
+		s.unlocked.push(`buildings/${GLASS}`);
+		s.run.buildings.push(newBuilding(GLASS, "Frostglass"));
+		const v = foundryView(s);
+		expect(v.bottleneck).toBe("Frostglass");
+	});
+
+	it("breaks ties by Recipes-tab order, not section order", () => {
+		const s = newGame(0);
+		for (const r of [frame, attune]) {
+			s.unlocked.push(`buildings/${r.building}`);
+			s.run.buildings.push(newBuilding(r.building, r.recipe));
+		}
+		const v = foundryView(s);
+		expect(row(v, frame.recipe).uptime).toBe(0);
+		expect(row(v, attune.recipe).uptime).toBe(0);
+		expect(v.bottleneck).toBe(frame.recipe);
 	});
 });

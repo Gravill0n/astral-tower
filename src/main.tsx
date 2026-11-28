@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { BUILD_TYPES } from "./core/view.ts";
 import { startGame } from "./game.ts";
 import { Buildings } from "./ui/Buildings.tsx";
+import { Foundry } from "./ui/Foundry.tsx";
 import { Overview } from "./ui/Overview.tsx";
 import { Settings } from "./ui/Settings.tsx";
 import { GameStore, Placeholder, SCREENS, Shell } from "./ui/Shell.tsx";
@@ -54,6 +55,8 @@ const routeTree = rootRoute.addChildren(
 					<Overview />
 				) : screen.screen === "buildings" ? (
 					<Buildings />
+				) : screen.screen === "foundry" ? (
+					<Foundry />
 				) : screen.screen === "settings" ? (
 					<Settings setPrefs={game.setPrefs} />
 				) : (

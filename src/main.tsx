@@ -64,7 +64,7 @@ if (!root) throw new Error("#root not found");
 
 createRoot(root).render(
 	<StrictMode>
-		<GameStore value={game.store}>
+		<GameStore value={game}>
 			<RouterProvider router={router} />
 		</GameStore>
 	</StrictMode>,

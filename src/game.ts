@@ -4,7 +4,7 @@
 import { Store } from "@tanstack/react-store";
 import { z } from "zod";
 import { loadSave, saveToString } from "./core/save.ts";
-import { newGame } from "./core/state.ts";
+import { newGame, type State } from "./core/state.ts";
 import { step } from "./core/step.ts";
 import { type ShellView, shellView } from "./core/view.ts";
 import { NUMBER_FORMATS } from "./ui/format.ts";
@@ -33,6 +33,8 @@ export type Snapshot = { view: ShellView; prefs: Prefs };
 
 export type Game = {
 	store: Store<Snapshot>;
+	// Runs a core action on the single State and republishes at once.
+	act: (fn: (s: State) => unknown) => void;
 	save: () => void;
 	setPrefs: (prefs: Prefs) => void;
 	stop: () => void;
@@ -113,14 +115,26 @@ export const startGame = (env: Env = browserEnv()): Game => {
 	const save = () => {
 		if (canSave) write(storage, SAVE_KEY, () => saveToString(state));
 	};
+	const publish = () =>
+		store.setState((s) => ({ ...s, view: shellView(state) }));
+	// Called from event handlers, never inside a render or a setState updater,
+	// so StrictMode cannot apply an action twice. A throw still republishes and
+	// leaves the loop and autosave (separate timers) running; save() keeps its
+	// canSave guard, so an action never overwrites a save that failed to load.
+	const act = (fn: (s: State) => unknown) => {
+		try {
+			fn(state);
+		} finally {
+			publish();
+		}
+	};
 	const setPrefs = (prefs: Prefs) => {
 		store.setState((s) => ({ ...s, prefs }));
 		write(storage, PREFS_KEY, () => JSON.stringify(prefs));
 	};
 	const loop = setInterval(() => {
 		// Nothing to publish when no tick ran (also a clock moved backwards).
-		if (step(state, now()).simulated > 0)
-			store.setState((s) => ({ ...s, view: shellView(state) }));
+		if (step(state, now()).simulated > 0) publish();
 	}, LOOP_MS);
 	const autosave = setInterval(save, AUTOSAVE_MS);
 	const onVisibility = () => {
@@ -135,5 +149,5 @@ export const startGame = (env: Env = browserEnv()): Game => {
 		doc.removeEventListener("visibilitychange", onVisibility);
 		win.removeEventListener("pagehide", save);
 	};
-	return { store, save, setPrefs, stop };
+	return { store, act, save, setPrefs, stop };
 };

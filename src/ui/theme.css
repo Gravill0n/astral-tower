@@ -1436,3 +1436,30 @@ fieldset.build {
 		transform: scale(0.8);
 	}
 }
+
+/* Upgrades card (GDD 5.6, 12.2): under the Ratios on desktop; after the
+   sections below 1100px. Rows wrap their ×1 / ×10 / ×max under the name. */
+.foundry-side {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	min-width: 0;
+}
+
+.upgrade {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 10px;
+	padding: 8px 12px;
+}
+
+.upgrade small {
+	overflow-wrap: anywhere;
+}
+
+.upgrade-buy {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}

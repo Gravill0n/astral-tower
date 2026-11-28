@@ -186,3 +186,35 @@ test("overchannel slider, surge meter and sparks", async ({
 	await expect(sparks).toHaveCount(0);
 	await expect(page.getByRole("meter", { name: "Surge" })).toBeVisible();
 });
+
+// Upgrades card (GDD 5.6, 12.2): right panel at 1440px, after the sections at
+// 390px. ×1 raises the level; locked rows give their sheet condition.
+test("upgrades card", async ({ page }) => {
+	const save = JSON.stringify({
+		...fixture,
+		time: Math.floor(Date.now() / 1000) * 1000,
+	});
+	await page.addInitScript((s) => {
+		if (!localStorage.getItem("astral-tower:save"))
+			localStorage.setItem("astral-tower:save", s);
+	}, save);
+	await page.goto("/#/foundry");
+
+	const card = page.getByRole("region", { name: "Upgrades" });
+	await card.scrollIntoViewIfNeeded();
+	const bits = card.getByRole("listitem").filter({ hasText: "Drill bits" });
+	await expect(bits).toContainText("1 / 10");
+	await card.getByRole("button", { name: "Buy Drill bits ×1" }).click();
+	await expect(bits).toContainText("2 / 10");
+	const box = await card
+		.getByRole("button", { name: /^Buy Drill bits ×max/ })
+		.boundingBox();
+	expect(box?.height).toBeGreaterThanOrEqual(44);
+	const coils = balance.upgrades.find((u) => u.upgrade === "Attuner coils");
+	await expect(card).toContainText(`Locked · ${coils?.unlock.text}`);
+
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth > window.innerWidth,
+	);
+	expect(overflow).toBe(false);
+});

@@ -2,9 +2,15 @@
 // rows with uptime, and net rates. Pure: rates come from one real tick on a
 // copy (nextTick), so rows and Ratios always match what the tower will do.
 import { balance } from "../data/index.ts";
-import { apprentices } from "./apprentices.ts";
+import { apprentices, PER_QUARTERS } from "./apprentices.ts";
 import { phaseAt } from "./clock.ts";
-import { EPSILON } from "./cost.ts";
+import {
+	bulkCost,
+	EPSILON,
+	maxAffordable,
+	nextCost,
+	upgradeCost,
+} from "./cost.ts";
 import { manaFlow } from "./mana.ts";
 import {
 	effectiveOverchannel,
@@ -18,6 +24,7 @@ import {
 	MANA,
 	multipliers,
 	runs,
+	targetOf,
 } from "./production.ts";
 import type { State } from "./state.ts";
 import { type NextTick, nextTick } from "./step.ts";
@@ -45,6 +52,52 @@ const g = balance.globals;
 const foundryResources = balance.resources
 	.filter((r) => r.module === "Foundry")
 	.map((r) => r.resource);
+
+// Upgrades card (GDD 5.6, 12.2): upgrades on Foundry or Shared buildings, plus
+// these targets that are no building. Named in code; the card test lists them.
+const CARD_TARGETS = new Set(["All storage", "Overchannel"]);
+const CARD_MODULES = new Set(["Foundry", "Shared"]);
+const moduleOf = new Map(balance.buildings.map((b) => [b.building, b.module]));
+const cardUpgrades = balance.upgrades.filter((u) => {
+	const building = targetOf(u.target);
+	return building
+		? CARD_MODULES.has(moduleOf.get(building) ?? "")
+		: CARD_TARGETS.has(u.target);
+});
+const BULK = [1, 10]; // GDD 3.2 ×1 and ×10; ×max follows (as view.ts)
+
+// "Star Drills +10% speed": a count per level for apprentices, else a percent.
+// Rounded to strip float noise (0.1 × 100), for display only.
+const effectText = (u: (typeof cardUpgrades)[number]) => {
+	const pct = u.effect !== PER_QUARTERS;
+	const x = Math.round(u.perLevel * (pct ? 100 : 1) * 1e6) / 1e6;
+	const sign = x < 0 ? "−" : "+";
+	return `${u.target} ${sign}${Math.abs(x)}${pct ? "%" : ""} ${u.effect.toLowerCase()}`;
+};
+
+// ×1 / ×10 / ×max, all stopping at the max level; ok mirrors buyUpgrade.
+const upgradesView = (state: State) =>
+	cardUpgrades.map((u) => {
+		const open = state.unlocked.includes(`upgrades/${u.upgrade}`);
+		const level = state.run.upgrades[u.upgrade] ?? 0;
+		const left = Math.max(0, u.maxLevel - level);
+		const cost = upgradeCost(u);
+		const afford = open ? maxAffordable(cost, level, state.run.stock, left) : 0;
+		const buy = (n: number) => ({
+			n,
+			costs: bulkCost(cost, level, n),
+			ok: n > 0 && n <= afford,
+		});
+		return {
+			upgrade: u.upgrade,
+			effect: effectText(u),
+			level,
+			max: u.maxLevel,
+			next: nextCost(cost, level),
+			buy: [...BULK.map((n) => buy(Math.min(n, left))), buy(afford)],
+			locked: open ? null : u.unlock.text,
+		};
+	});
 
 // `next` and `factor` (the grid's shortage factor) default to fresh ones;
 // shellView passes those it already has, so a publish ticks one copy.
@@ -204,6 +257,7 @@ export const foundryView = (
 					Math.abs(next.net[r] ?? 0) > EPSILON,
 			)
 			.map(stockOf),
+		upgrades: upgradesView(state),
 	};
 };
 

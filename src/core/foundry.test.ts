@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
 import { phaseAt } from "./clock.ts";
+import { buyUpgrade } from "./cost.ts";
 import { FOUNDRY_TYPES, type FoundryView, foundryView } from "./foundry.ts";
 import { MANA_JAR } from "./mana.ts";
 import { setOverchannel } from "./overchannel.ts";
@@ -315,5 +316,96 @@ describe("overchannel in foundryView (gdd 5.4)", () => {
 		expect(foundryView(s).overchannel.sparks).toEqual([
 			{ index: 5, type: CRUCIBLE, recipe: brass.recipe, left: 24 },
 		]);
+	});
+});
+
+describe("upgrades in foundryView (gdd 5.6, 3.2)", () => {
+	const BITS = "Drill bits";
+	const bits = balance.upgrades.find((u) => u.upgrade === BITS);
+	if (!bits) throw new Error(`Upgrades: no ${BITS}`);
+	const card = (s: State, name: string) => {
+		const u = foundryView(s).upgrades.find((x) => x.upgrade === name);
+		if (!u) throw new Error(`no ${name} upgrade`);
+		return u;
+	};
+	const unlocked = (brassStock: number) => {
+		const s = chain(100);
+		s.unlocked.push(`upgrades/${BITS}`);
+		s.run.stock[brass.output] = brassStock;
+		return s;
+	};
+
+	it("lists the Foundry and Shared upgrades in Upgrades-tab order", () => {
+		expect(foundryView(chain()).upgrades.map((u) => u.upgrade)).toEqual([
+			"Drill bits",
+			"Hot crucibles",
+			"Fine benches",
+			"Attuner coils",
+			"Bigger stores",
+			"Bunk beds",
+			"Bigger jars",
+			"Steady hands",
+		]);
+	});
+
+	it("builds the effect text from the sheet's effect and per level", () => {
+		const texts = new Map(
+			foundryView(chain()).upgrades.map((u) => [u.upgrade, u.effect]),
+		);
+		const pct = Math.round(bits.perLevel * 100);
+		expect(texts.get(BITS)).toBe(
+			`${bits.target} +${pct}% ${bits.effect.toLowerCase()}`,
+		);
+		expect(texts.get("Steady hands")).toMatch(/^Overchannel −\d+% surge/);
+		expect(texts.get("Bunk beds")).toMatch(/^Apprentice quarters \+\d+ /);
+	});
+
+	it("shows a locked upgrade's sheet condition, with nothing to buy", () => {
+		const u = card(chain(), BITS);
+		expect(u.locked).toBe(bits.unlock.text);
+		expect(u.buy.every((b) => !b.ok)).toBe(true);
+	});
+
+	it("gives level, max, next cost and ×1 / ×10 / ×max that buyUpgrade takes", () => {
+		const s = unlocked(1e6);
+		s.run.upgrades[BITS] = 2;
+		const u = card(s, BITS);
+		expect(u).toMatchObject({ level: 2, max: bits.maxLevel, locked: null });
+		expect(u.next).toEqual([
+			{ resource: bits.cost, qty: Math.round(bits.baseQty * bits.growth ** 2) },
+		]);
+		// ×10 and ×max stop at the max level.
+		const left = bits.maxLevel - 2;
+		expect(u.buy.map((b) => b.n)).toEqual([1, Math.min(10, left), left]);
+		expect(u.buy.every((b) => b.ok)).toBe(true);
+	});
+
+	it("×max is what stock allows, and buying it spends the cost shown", () => {
+		const one = Math.round(bits.baseQty);
+		const two = Math.round(bits.baseQty * bits.growth);
+		const s = unlocked(one + two + 0.5);
+		const max = card(s, BITS).buy[2];
+		expect(max.n).toBe(2);
+		expect(max.costs).toEqual([{ resource: bits.cost, qty: one + two }]);
+		expect(buyUpgrade(s, BITS, max.n)).toBe(true);
+		expect(s.run.stock[bits.cost]).toBeCloseTo(0.5);
+		expect(card(s, BITS).level).toBe(2);
+	});
+
+	it("disables every button at max level", () => {
+		const s = unlocked(1e9);
+		s.run.upgrades[BITS] = bits.maxLevel;
+		const u = card(s, BITS);
+		expect(u.level).toBe(u.max);
+		expect(u.buy.every((b) => !b.ok)).toBe(true);
+	});
+
+	it("raises the drill rows' rates in the same view after a buy", () => {
+		const s = unlocked(1e6);
+		const before = row(foundryView(s), mine.recipe).per.makes;
+		buyUpgrade(s, BITS, 1);
+		expect(row(foundryView(s), mine.recipe).per.makes).toBeCloseTo(
+			before * (1 + bits.perLevel),
+		);
 	});
 });

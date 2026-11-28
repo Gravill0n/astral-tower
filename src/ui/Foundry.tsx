@@ -4,7 +4,7 @@
 
 import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { EPSILON } from "../core/cost.ts";
+import { buyUpgrade, EPSILON } from "../core/cost.ts";
 import type { FoundryView } from "../core/foundry.ts";
 import { setOverchannel, tidySpark } from "../core/overchannel.ts";
 import { stepDown, stepUp } from "../core/tower.ts";
@@ -14,6 +14,9 @@ import { useAct, useGame } from "./Shell.tsx";
 type Section = FoundryView["sections"][number];
 type Row = Section["rows"][number];
 type Qty = { resource: string; qty: number };
+
+const costText = (list: Qty[], n: (x: number) => string) =>
+	list.map((c) => `${n(c.qty)} ${c.resource}`).join(" + ");
 
 const useN = () => {
 	const format = useGame((s) => s.prefs.numberFormat);
@@ -319,6 +322,75 @@ const Overchannel = () => {
 	);
 };
 
+// Upgrades card (GDD 5.6, 12.2): ×1 / ×10 / ×max as on the Buildings screen;
+// locked rows greyed with their sheet condition, "Max" once full.
+const Upgrades = () => {
+	const upgrades = useGame((s) => s.view.foundry.upgrades);
+	const act = useAct();
+	const { n } = useN();
+	return (
+		<section className="card panel" aria-labelledby="upgrades">
+			<h2 id="upgrades">Upgrades</h2>
+			<ul className="recipes">
+				{upgrades.map((u) => {
+					const full = u.level >= u.max;
+					return (
+						<li
+							key={u.upgrade}
+							className={u.locked ? "recipe upgrade locked" : "recipe upgrade"}
+						>
+							<div className="grow">
+								<strong>
+									{u.upgrade}{" "}
+									<span className="muted">
+										{full ? "Max" : `${n(u.level)} / ${n(u.max)}`}
+									</span>
+								</strong>
+								<small>{u.effect}</small>
+								{u.locked ? (
+									<small>Locked · {u.locked}</small>
+								) : (
+									!full && (
+										<small className="muted">Next: {costText(u.next, n)}</small>
+									)
+								)}
+							</div>
+							{!u.locked && (
+								<div className="upgrade-buy">
+									{u.buy.map((b, i) => {
+										// At max level the slots keep their names, all disabled.
+										const label = full
+											? (["×1", "×10", "×max"][i] ?? "")
+											: i === u.buy.length - 1
+												? `×max (${n(b.n)})`
+												: `×${n(b.n)}`;
+										return (
+											<button
+												// biome-ignore lint/suspicious/noArrayIndexKey: fixed ×1, ×10, ×max slots; a label key would remount the focused ×max
+												key={i}
+												type="button"
+												className="btn"
+												aria-label={`Buy ${u.upgrade} ${label}`}
+												disabled={!b.ok}
+												onClick={() =>
+													act((s) => buyUpgrade(s, u.upgrade, b.n))
+												}
+											>
+												{label}
+												{b.n > 0 && <small>{costText(b.costs, n)}</small>}
+											</button>
+										);
+									})}
+								</div>
+							)}
+						</li>
+					);
+				})}
+			</ul>
+		</section>
+	);
+};
+
 export const Foundry = () => {
 	const sections = useGame((s) => s.view.foundry.sections);
 	const bottleneck = useGame((s) => s.view.foundry.bottleneck);
@@ -364,11 +436,15 @@ export const Foundry = () => {
 						<SectionCard key={s.type} s={s} bottleneck={bottleneck} />
 					))}
 				</div>
-				<aside className="card panel ratios-panel" aria-labelledby="ratios">
-					<h2 id="ratios">Ratios</h2>
-					<p>Net per second; updates as you move recipes</p>
-					<Ratios />
-				</aside>
+				{/* Desktop: the right panel. Mobile: after the sections, Ratios in its sheet. */}
+				<div className="foundry-side">
+					<aside className="card panel ratios-panel" aria-labelledby="ratios">
+						<h2 id="ratios">Ratios</h2>
+						<p>Net per second; updates as you move recipes</p>
+						<Ratios />
+					</aside>
+					<Upgrades />
+				</div>
 			</div>
 			{/* Opened only by its button, never by a view publish. Outside the
 			    aside: a modal under a display:none parent would leave the page

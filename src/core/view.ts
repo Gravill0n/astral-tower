@@ -6,6 +6,7 @@ import {
 	APPRENTICE_QUARTERS,
 	apprentices,
 	PER_QUARTERS,
+	recruitTime,
 } from "./apprentices.ts";
 import { type Phase, phaseAt } from "./clock.ts";
 import {
@@ -15,6 +16,7 @@ import {
 	bulkCost,
 	maxAffordable,
 	nextCost,
+	recruitCost,
 } from "./cost.ts";
 import { JAR_CAPACITY, MANA_JAR, manaFlow } from "./mana.ts";
 import { effectiveOverchannel } from "./overchannel.ts";
@@ -385,6 +387,32 @@ const buildOn = (options: ReturnType<typeof buildCatalog>, free: number) =>
 		};
 	});
 
+// Recruiting (GDD 3.4, 12.2): ×1 / ×10 / ×max, where ×max is the smaller of
+// the room left and what stock allows. ok mirrors recruit; reason explains ×1.
+const recruitView = (state: State) => {
+	const run = state.run;
+	const { count, room } = apprentices(state);
+	const owned = run.recruited + run.recruitQueue;
+	const left = Math.max(0, room - count - run.recruitQueue);
+	const afford = maxAffordable(recruitCost, owned, run.stock, left);
+	const buy = (n: number) => ({
+		n,
+		costs: bulkCost(recruitCost, owned, n),
+		ok: n > 0 && n <= afford,
+	});
+	return {
+		count,
+		room,
+		queued: run.recruitQueue,
+		// Seconds until the next recruit arrives, 0 with an empty queue.
+		leftS: run.recruitQueue > 0 ? recruitTime - run.recruitProgress : 0,
+		next: nextCost(recruitCost, owned),
+		buy: [...BULK.map(buy), buy(afford)],
+		reason:
+			left < 1 ? ("room" as const) : afford < 1 ? ("stock" as const) : null,
+	};
+};
+
 // Buildings screen view model (GDD 4.3): the floor stack and the Orbit.
 export const towerView = (state: State) => {
 	const run = state.run;
@@ -414,6 +442,7 @@ export const towerView = (state: State) => {
 	return {
 		...stack,
 		downtime,
+		recruit: recruitView(state),
 		floors: stack.floors.map((f) => {
 			const build = buildOn(options, f.free);
 			return {

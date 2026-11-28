@@ -1,9 +1,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
-import { apprentices } from "./apprentices.ts";
+import {
+	APPRENTICE_QUARTERS,
+	apprentices,
+	recruit,
+	recruitTime,
+} from "./apprentices.ts";
 import { phaseAt } from "./clock.ts";
-import { buildingCost, bulkCost, buyBuilding, nextCost } from "./cost.ts";
+import {
+	buildingCost,
+	bulkCost,
+	buyBuilding,
+	nextCost,
+	recruitCost,
+} from "./cost.ts";
 import { cap, mineByHand } from "./production.ts";
 import { loadSave } from "./save.ts";
 import { newGame } from "./state.ts";
@@ -741,5 +752,73 @@ describe("towerView edit panel (gdd 4.3, 12.5)", () => {
 			recipe: null,
 			floor: 2,
 		});
+	});
+});
+
+describe("towerView recruit (gdd 3.4 Recruiting, 12.2)", () => {
+	const plates = recruitCost.costs[0].resource;
+	const withQuarters = () => {
+		const s = newGame(hour);
+		s.run.buildings.push({ ...newBuilding(APPRENTICE_QUARTERS), floor: 1 });
+		return s;
+	};
+
+	it("a new game has no room: every Recruit disabled with the room reason", () => {
+		const s = newGame(hour);
+		s.run.stock[plates] = 1e6;
+		const { recruit: r } = towerView(s);
+		const start = g["Starting apprentices"].value;
+		expect(r).toMatchObject({ count: start, room: start, queued: 0 });
+		expect(r.reason).toBe("room");
+		expect(r.buy.map((b) => [b.n, b.ok])).toEqual([
+			[1, false],
+			[10, false],
+			[0, false],
+		]);
+	});
+
+	it("with room but no Runeplates: the stock reason and the Globals cost", () => {
+		const { recruit: r } = towerView(withQuarters());
+		expect(r.room).toBeGreaterThan(r.count);
+		expect(r.reason).toBe("stock");
+		expect(r.next).toEqual(nextCost(recruitCost, 0));
+		expect(r.buy[0]).toMatchObject({ n: 1, ok: false });
+	});
+
+	it("×1 queues one at the next cost, counts down, then arrives", () => {
+		const s = withQuarters();
+		s.run.stock[plates] = nextCost(recruitCost, 0)[0].qty;
+		let r = towerView(s).recruit;
+		expect(r.reason).toBeNull();
+		expect(r.buy[0]).toMatchObject({
+			ok: true,
+			costs: nextCost(recruitCost, 0),
+		});
+		expect(recruit(s, 1)).toBe(true);
+		r = towerView(s).recruit;
+		expect(r).toMatchObject({ queued: 1, leftS: recruitTime });
+		expect(r.next).toEqual(nextCost(recruitCost, 1));
+		expect(s.run.stock[plates]).toBe(0);
+		const count = r.count;
+		step(s, s.time + 1000);
+		expect(towerView(s).recruit.leftS).toBe(recruitTime - 1);
+		step(s, s.time + recruitTime * 1000);
+		r = towerView(s).recruit;
+		expect(r).toMatchObject({ count: count + 1, queued: 0, leftS: 0 });
+		expect(shellView(s).apprentices.free).toBe(count + 1);
+	});
+
+	it("×max is the smaller of room and stock, and recruit takes exactly it", () => {
+		const s = withQuarters();
+		s.run.stock[plates] = 1e6;
+		let r = towerView(s).recruit;
+		const max = r.buy[2];
+		expect(max.n).toBe(r.room - r.count);
+		expect(max.costs).toEqual(bulkCost(recruitCost, 0, max.n));
+		expect(recruit(s, max.n)).toBe(true);
+		r = towerView(s).recruit;
+		expect(r.queued).toBe(max.n);
+		expect(r.reason).toBe("room");
+		expect(r.buy.every((b) => !b.ok)).toBe(true);
 	});
 });

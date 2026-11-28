@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 import fixture from "../src/core/saves/v2-two-floors.json" with {
 	type: "json",
 };
+// The raw sheet JSON: src/data/index.ts imports it without the attribute Node needs.
+import balance from "../src/data/balance.json" with { type: "json" };
+import { formatDuration } from "../src/ui/format.ts";
 
 let errors: string[] = [];
 
@@ -116,4 +119,40 @@ test("edit panel switches, moves, duplicates, removes and undoes", async ({
 	await expect(bed.getByText("Opens with the Starlight Gardens")).toBeVisible();
 	await expect(bed.getByRole("radio")).toHaveCount(0);
 	await expect(bed.getByRole("button", { name: "Remove" })).toBeVisible();
+});
+
+// Recruiting (GDD 3.4, 12.2): ×1 queues one with a countdown, and the top bar's
+// apprentice count rises once the Recruit time has passed.
+test("Recruit ×1 queues an apprentice who arrives after the recruit time", async ({
+	page,
+}) => {
+	const t0 = Math.floor(Date.now() / 1000) * 1000;
+	await page.clock.install({ time: t0 });
+	await page.addInitScript(
+		(s) => {
+			if (!localStorage.getItem("astral-tower:save"))
+				localStorage.setItem("astral-tower:save", s);
+		},
+		JSON.stringify({ ...fixture, time: t0 }),
+	);
+	await page.goto("/#/buildings");
+
+	const g = balance.globals;
+	const count = g["Starting apprentices"].value + fixture.run.recruited;
+	const bar = page.getByRole("banner").getByRole("group", {
+		name: "Apprentices",
+	});
+	const shows = (x: number) => new RegExp(`(^|\\D)${x}( of|/)`);
+	await expect(bar).toContainText(shows(count));
+
+	await page.getByRole("button", { name: "Recruit ×1", exact: true }).click();
+	const time = g["Recruit time"].value;
+	await expect(
+		page
+			.getByRole("group", { name: "Recruit apprentices" })
+			.getByText(`1 queued · ${formatDuration(time)}`),
+	).toBeVisible();
+	await page.clock.runFor((time + 1) * 1000);
+	await expect(bar).toContainText(shows(count + 1));
+	await expect(page.getByText(/queued/)).toHaveCount(0);
 });

@@ -1,10 +1,11 @@
 // Buildings screen (GDD 4.3): the floor stack (next floor, built floors, one
 // expanded to its grid), then Floor 0 · Orbit, with Mine by hand, bulk drill
 // building (3.2) and the per-ore drill steppers; the build and edit panels
-// (4.3) in one dialog, and the Undo notice after Remove (12.5).
+// (4.3) in one dialog, the Undo notice after Remove (12.5), and Recruit (3.4).
 
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { APPRENTICE_QUARTERS, recruit } from "../core/apprentices.ts";
 import { buyBuilding } from "../core/cost.ts";
 import { mineByHand } from "../core/production.ts";
 import { MAX_FLOOR_NAME } from "../core/state.ts";
@@ -74,6 +75,51 @@ const NextFloor = () => {
 				Buy floor
 			</button>
 		</section>
+	);
+};
+
+// Recruiting (GDD 3.4, 12.2): count of room, the queue's countdown, then
+// Recruit ×1 / ×10 / ×max, disabled with the reason.
+const Recruit = () => {
+	const r = useGame((s) => s.view.tower.recruit);
+	const act = useAct();
+	const { n, cost } = useCost();
+	const max = r.buy.length - 1;
+	return (
+		<fieldset className="build" aria-labelledby="recruit-heading">
+			<div className="grow">
+				<strong id="recruit-heading">Recruit apprentices</strong>
+				<small>
+					{n(r.count)} of {n(r.room)} room
+					{r.queued > 0 &&
+						` · ${n(r.queued)} queued · ${formatDuration(r.leftS)}`}
+				</small>
+				{r.reason && (
+					<small className="coral">
+						{r.reason === "room"
+							? `No room · build ${APPRENTICE_QUARTERS}`
+							: `Needs ${cost(r.next)}`}
+					</small>
+				)}
+			</div>
+			{r.buy.map((b, i) => {
+				const label = i === max ? `×max (${n(b.n)})` : `×${n(b.n)}`;
+				return (
+					<button
+						// biome-ignore lint/suspicious/noArrayIndexKey: fixed ×1, ×10, ×max slots
+						key={i}
+						type="button"
+						className={i === 0 ? "btn btn-gold" : "btn"}
+						aria-label={`Recruit ${label}`}
+						disabled={!b.ok}
+						onClick={() => act((s) => recruit(s, b.n))}
+					>
+						Recruit {label}
+						{b.n > 0 && <small>{cost(b.costs)}</small>}
+					</button>
+				);
+			})}
+		</fieldset>
 	);
 };
 
@@ -777,6 +823,7 @@ export const Buildings = () => {
 		<>
 			<h1>Buildings</h1>
 			<p>Pick a building to edit it, or an empty space to build</p>
+			<Recruit />
 			<NextFloor />
 			<Floors onBuild={open} />
 			<Orbit />

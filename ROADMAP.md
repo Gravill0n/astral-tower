@@ -23,6 +23,9 @@ Notes:
 - **M1 status:** done (2026-11-26, branch feat/m1-balance-pipeline, PR #3).
 - **M2 status:** done (2026-11-26, branch feat/m2-game-core, PR #4).
 - **M3 status:** done (2026-11-27, branch feat/m3-shell).
+- **M4 status:** done (2026-11-28, branch feat/m4-foundry). Rune sockets show as locked; their rules and the rune stock come with the Guild (M6). Garden bed, Composter, Kitchen, Dock, Library shelf and Hollow chamber can be built but stay inert until their module lands (`LIVE_MODULES` in `src/core/tower.ts`). A scripted player reaches every 0:00–2:00 unlock about 6× faster than the GDD 2 targets (Mana Jar at 0:17:30 vs 3:45): input for M12.
+- **M5 handoff:** a save may already own Garden beds. Hunger and the starter Starwheat stock (GDD 3.4) must start for such saves too, not only on the first bed built.
+- **M6 handoff:** a save may already own Docks. The free Skiff must still be granted to such saves.
 - Supernova (M8) comes before the Bestiary (M9): it opens at 9:00, while the Bestiary often opens only in run 2.
 - The M12 bot can start small from M4 on, so pacing problems show up as each module lands.
 - Before M1, export the Balance sheet as `.xlsx` into `balance/`.

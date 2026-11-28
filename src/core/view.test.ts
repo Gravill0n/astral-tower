@@ -10,10 +10,14 @@ import { newGame } from "./state.ts";
 import { step } from "./step.ts";
 import {
 	buyFloor,
+	duplicateBuilding,
 	FLOOR_ROW,
 	floorUse,
+	moveBuilding,
 	newBuilding,
+	removeBuilding,
 	renameFloor,
+	restoreBuilding,
 	stepDown,
 	stepUp,
 } from "./tower.ts";
@@ -592,5 +596,150 @@ describe("towerView build panel (gdd 4.3, 3.2)", () => {
 		const before = structuredClone(s);
 		towerView(s);
 		expect(s).toEqual(before);
+	});
+});
+
+describe("towerView edit panel (gdd 4.3, 12.5)", () => {
+	const fixture = () => {
+		const loaded = loadSave(
+			readFileSync(
+				new URL("./saves/v2-two-floors.json", import.meta.url),
+				"utf8",
+			),
+		);
+		if (!loaded.ok) throw new Error(loaded.error);
+		return loaded.state;
+	};
+	const BENCH = "Runewright's Bench";
+	// The first floor-1 cell of `type`, its floor and its build options.
+	const cellOf = (v: TowerView, type: string, floor = 1) => {
+		const f = v.floors.find((x) => x.floor === floor);
+		const c = f?.cells.find((x) => x.type === type);
+		const o = f?.build.find((x) => x.type === type);
+		if (!f || !c || !o) throw new Error(`no ${type} on floor ${floor}`);
+		return { f, c, o };
+	};
+
+	it("gives each cell its recipe, pause and the apprentices it works with", () => {
+		const s = fixture();
+		const v = towerView(s);
+		const { c } = cellOf(v, BENCH);
+		expect(c).toMatchObject({
+			recipe: "Runeplates",
+			pause: 0,
+			apprentices: row(BENCH).apprentices,
+		});
+		const idle = v.floors[1].cells.find(
+			(x) => x.type === "Crucible" && x.recipe === null,
+		);
+		expect(idle?.apprentices).toBe(0);
+		const paused = v.floors[1].cells.find((x) => x.pause > 0);
+		expect(paused?.pause).toBe(s.run.buildings[paused?.index ?? -1].pause);
+		expect(v.downtime).toBe(g["Switch or move downtime"].value);
+	});
+
+	it("lists what each recipe makes, uses and draws per building", () => {
+		const { o } = cellOf(towerView(fixture()), BENCH);
+		const r = o.recipes.find((x) => x.recipe === "Runeplates");
+		const sheet = balance.recipes.find((x) => x.recipe === "Runeplates");
+		if (!r || !sheet) throw new Error("no Runeplates");
+		const cycles = r.makes / sheet.outQty;
+		expect(r.uses).toEqual(
+			sheet.inputs.map((i) => ({ resource: i.resource, rate: i.qty * cycles })),
+		);
+		expect(r.by).toEqual(
+			sheet.byproducts.map((b) => ({
+				resource: b.resource,
+				rate: b.qty * cycles,
+			})),
+		);
+		expect(r.draws).toBeGreaterThan(0);
+	});
+
+	it("offers every other floor to move to, disabled without room; moving pauses for the downtime", () => {
+		const s = fixture();
+		const { c } = cellOf(towerView(s), BENCH);
+		expect(c.move).toEqual([
+			{ floor: 2, label: "Floor 2 · Terrace", ok: true },
+		]);
+		const space = row(BENCH).space;
+		while (floorUse(s)[1].total - floorUse(s)[1].used >= space)
+			s.run.buildings.push({ ...newBuilding(BENCH, "Runeplates"), floor: 2 });
+		expect(cellOf(towerView(s), BENCH).c.move[0].ok).toBe(false);
+		expect(moveBuilding(s, c.index, 2)).toBe(false);
+	});
+
+	it("duplicates at the next cost, else gives the reason", () => {
+		const s = fixture();
+		s.run.stock["Ember ore"] = 1e6;
+		s.run.stock.Emberbrass = 1e6;
+		let { c, o } = cellOf(towerView(s), "Crucible");
+		expect(c.duplicate).toEqual({ costs: o.next, reason: null });
+		const before = structuredClone(s.run.stock);
+		const count = s.run.buildings.length;
+		expect(duplicateBuilding(s, c.index)).toBe(true);
+		expect(s.run.buildings[count]).toMatchObject({
+			type: "Crucible",
+			recipe: "Emberbrass",
+			floor: 1,
+		});
+		for (const p of o.next)
+			expect(s.run.stock[p.resource]).toBeCloseTo(
+				(before[p.resource] ?? 0) - p.qty,
+			);
+		s.run.stock["Ember ore"] = 0;
+		s.run.stock.Emberbrass = 0;
+		({ c } = cellOf(towerView(s), "Crucible"));
+		expect(c.duplicate.reason).toBe("stock");
+		s.run.stock["Ember ore"] = 1e6;
+		s.run.stock.Emberbrass = 1e6;
+		while (floorUse(s)[0].total > floorUse(s)[0].used)
+			s.run.buildings.push(newBuilding("Crucible", "Emberbrass"));
+		({ c } = cellOf(towerView(s), "Crucible"));
+		expect(c.duplicate.reason).toBe("space");
+	});
+
+	it("refunds the rebuild price on remove; restoring rebuilds it with the stocks of before", () => {
+		const s = fixture();
+		const { c } = cellOf(towerView(s), BENCH);
+		const owned = s.run.buildings.filter((b) => b.type === BENCH).length;
+		expect(c.refund).toEqual(nextCost(buildingCost(row(BENCH)), owned - 1));
+		const before = structuredClone(s.run.stock);
+		const b = s.run.buildings[c.index];
+		const gone = { type: b.type, recipe: b.recipe, floor: b.floor };
+		expect(removeBuilding(s, c.index)).toBe(true);
+		for (const p of c.refund)
+			expect(s.run.stock[p.resource]).toBeCloseTo(
+				(before[p.resource] ?? 0) + p.qty,
+			);
+		expect(restoreBuilding(s, gone)).toBe(true);
+		expect(s.run.buildings.at(-1)).toMatchObject(gone);
+		for (const [k, v] of Object.entries(before))
+			expect(s.run.stock[k]).toBeCloseTo(v);
+	});
+
+	it("restores an Idle building Idle and an inert one with no recipe", () => {
+		const s = fixture();
+		const idle = s.run.buildings.findIndex(
+			(b) => b.type === "Crucible" && b.recipe === null,
+		);
+		removeBuilding(s, idle);
+		expect(
+			restoreBuilding(s, { type: "Crucible", recipe: null, floor: 1 }),
+		).toBe(true);
+		expect(s.run.buildings.at(-1)?.recipe).toBeNull();
+		const v = towerView(s);
+		const bed = cellOf(v, "Garden bed", 2);
+		expect(bed.c).toMatchObject({ recipe: null, apprentices: 0 });
+		expect(bed.o.recipes).toEqual([]);
+		removeBuilding(s, bed.c.index);
+		expect(
+			restoreBuilding(s, { type: "Garden bed", recipe: null, floor: 2 }),
+		).toBe(true);
+		expect(s.run.buildings.at(-1)).toMatchObject({
+			type: "Garden bed",
+			recipe: null,
+			floor: 2,
+		});
 	});
 });

@@ -1154,3 +1154,63 @@ fieldset.build {
 	flex-wrap: wrap;
 	gap: 8px;
 }
+
+/* Edit panel (GDD 4.3) and the Undo notice after Remove (12.5). */
+.figures {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 6px 12px;
+	margin: 0;
+}
+
+.figures dt {
+	color: var(--muted);
+}
+
+.figures dd {
+	margin: 0;
+	color: var(--teal);
+	overflow-wrap: anywhere;
+}
+
+.edit-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-inline-size: 0;
+}
+
+.edit-actions legend {
+	padding: 0 0 6px;
+	font-size: 13px;
+}
+
+.btn-remove {
+	color: var(--coral);
+}
+
+/* Stays in view while the page scrolls; above the mobile tab bar. */
+.undo {
+	position: sticky;
+	bottom: 16px;
+	z-index: 1;
+}
+
+.undo-card {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 16px;
+	border-color: var(--gold);
+}
+
+@media (max-width: 767.98px) {
+	.undo {
+		bottom: calc(80px + env(safe-area-inset-bottom));
+	}
+}

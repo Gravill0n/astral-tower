@@ -58,3 +58,62 @@ test("Build ×1 builds, closes the panel and keeps focus on the floor", async ({
 	await expect(panel).toBeHidden();
 	await expect(cells.first()).toBeFocused();
 });
+
+// Edit panel (GDD 4.3) and Undo after Remove (12.5).
+test("edit panel switches, moves, duplicates, removes and undoes", async ({
+	page,
+}) => {
+	const save = JSON.stringify({
+		...fixture,
+		time: Math.floor(Date.now() / 1000) * 1000,
+		unlocked: [...fixture.unlocked, "recipes/Lenses"],
+		run: {
+			...fixture.run,
+			stock: { ...fixture.run.stock, "Ember ore": 1e4, Emberbrass: 1e4 },
+		},
+	});
+	await page.addInitScript((s) => {
+		if (!localStorage.getItem("astral-tower:save"))
+			localStorage.setItem("astral-tower:save", s);
+	}, save);
+	await page.goto("/#/buildings");
+
+	await page
+		.getByRole("button", { name: "Runewright's Bench · Runeplates" })
+		.first()
+		.click();
+	const panel = page.getByRole("dialog", { name: "Runewright's Bench" });
+	await panel.getByRole("radio", { name: "Lenses" }).check();
+	await expect(panel.getByText(/Switching · 0:\d\d left/)).toBeVisible();
+	await panel
+		.getByRole("button", { name: "Move to Floor 2 · Terrace" })
+		.click();
+	await expect(panel.getByText(/^Floor 2 · Terrace ·/)).toBeVisible();
+
+	const benches = page
+		.getByRole("list", { name: "Buildings on Floor 2 · Terrace" })
+		.getByText(/^Runewright's Bench ×/);
+	await expect(benches).toHaveText("Runewright's Bench ×2");
+	await panel.getByRole("button", { name: "Duplicate" }).click();
+	await expect(benches).toHaveText("Runewright's Bench ×3");
+	await panel.getByRole("button", { name: "Remove" }).click();
+	await expect(panel).toBeHidden();
+	await expect(benches).toHaveText("Runewright's Bench ×2");
+	const status = page.getByRole("status").filter({ hasText: "Removed" });
+	await expect(status).toContainText("Removed Runewright's Bench");
+	await status.getByRole("button", { name: "Undo" }).click();
+	await expect(benches).toHaveText("Runewright's Bench ×3");
+	await expect(status).toHaveCount(0);
+
+	// An inert Garden bed: only the note and the actions.
+	await page.getByRole("button", { name: "Floor 2 · Terrace" }).click();
+	await page
+		.getByRole("button", {
+			name: "Garden bed · Opens with the Starlight Gardens",
+		})
+		.click();
+	const bed = page.getByRole("dialog", { name: "Garden bed" });
+	await expect(bed.getByText("Opens with the Starlight Gardens")).toBeVisible();
+	await expect(bed.getByRole("radio")).toHaveCount(0);
+	await expect(bed.getByRole("button", { name: "Remove" })).toBeVisible();
+});

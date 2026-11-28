@@ -182,17 +182,24 @@ export const moveBuilding = (
 	return true;
 };
 
-// Buys one more of building `index`'s type, recipe (Idle stays Idle) and floor
-// at the normal cost; all-or-nothing like buyBuilding.
-export const duplicateBuilding = (state: State, index: number): boolean => {
-	const b = state.run.buildings[index];
-	if (!b) return false;
-	const { type, recipe, floor } = b;
+// Buys one `type` building with `recipe` (Idle stays Idle) on `floor` at the
+// normal cost; all-or-nothing like buyBuilding. Undo after Remove (GDD 12.5)
+// rebuilds the removed one this way, at the price Remove refunded.
+export const restoreBuilding = (
+	state: State,
+	{ type, recipe, floor }: Pick<Building, "type" | "recipe" | "floor">,
+): boolean => {
 	if (!buyBuilding(state, type, 1, { floor, recipe: recipe ?? undefined }))
 		return false;
 	if (recipe === null)
 		state.run.buildings[state.run.buildings.length - 1].recipe = null;
 	return true;
+};
+
+// Buys one more of building `index`'s type, recipe and floor (GDD 4.3).
+export const duplicateBuilding = (state: State, index: number): boolean => {
+	const b = state.run.buildings[index];
+	return !!b && restoreBuilding(state, b);
 };
 
 // Removes building `index` and refunds the price to rebuild it,

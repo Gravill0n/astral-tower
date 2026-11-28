@@ -1,13 +1,24 @@
 // Buildings screen (GDD 4.3): the floor stack (next floor, built floors, one
 // expanded to its grid), then Floor 0 · Orbit, with Mine by hand, bulk drill
-// building (3.2) and the per-ore drill steppers; the build panel (4.3).
+// building (3.2) and the per-ore drill steppers; the build and edit panels
+// (4.3) in one dialog, and the Undo notice after Remove (12.5).
 
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { buyBuilding } from "../core/cost.ts";
 import { mineByHand } from "../core/production.ts";
 import { MAX_FLOOR_NAME } from "../core/state.ts";
-import { buyFloor, renameFloor, stepDown, stepUp } from "../core/tower.ts";
+import {
+	buyFloor,
+	duplicateBuilding,
+	moveBuilding,
+	removeBuilding,
+	renameFloor,
+	restoreBuilding,
+	setRecipe,
+	stepDown,
+	stepUp,
+} from "../core/tower.ts";
 import { STAR_DRILL, type TowerView } from "../core/view.ts";
 import { formatDuration, formatNumber, formatRate } from "./format.ts";
 import { SCREENS, useAct, useGame } from "./Shell.tsx";
@@ -15,8 +26,16 @@ import { SCREENS, useAct, useGame } from "./Shell.tsx";
 type Pair = TowerView["orbit"]["next"][number];
 type Floor = TowerView["floors"][number];
 type Option = Floor["build"][number];
-// The build panel's floor, and the type to select (deep link).
-type Target = { floor: number; type?: string };
+type Cell = Floor["cells"][number];
+// The build panel's floor and the type to select (deep link), or the edit
+// panel's building (index) and the floor it was opened on.
+type Target = { floor: number; type?: string; index?: number };
+// What Remove took, for Undo (GDD 12.5).
+type Removed = Pick<Cell, "type" | "recipe" | "refund"> & {
+	floor: number;
+	label: string;
+};
+const UNDO_MS = 10_000; // GDD 12.5: Undo for 10 s
 
 // A sheet module ("Gardens") by its screen title ("Starlight Gardens").
 const title = (module: string) =>
@@ -150,6 +169,7 @@ const FloorRow = ({
 									className="cell"
 									style={{ gridColumn: `span ${c.space}` }}
 									aria-label={role ? `${c.type} · ${role}` : c.type}
+									onClick={() => onBuild({ floor: f.floor, index: c.index })}
 								>
 									<strong>{c.type}</strong>
 									{role && <small className="muted">{role}</small>}
@@ -330,19 +350,187 @@ const BuildForm = ({
 	);
 };
 
-// One native modal: a right drawer from 768px, the bottom sheet below (CSS).
-// Esc closes it natively, as does a click on the backdrop; focus goes back to
-// what opened it.
+const plural = (n: string, x: number, word: string) =>
+	`${n} ${word}${x === 1 ? "" : "s"}`;
+
+// Edit panel (GDD 4.3): title line, recipe picker (locked ones greyed with
+// their condition), what one makes, uses and draws, the downtime countdown,
+// the rune socket, then Move, Duplicate and Remove. Inert buildings get only
+// their note and the three actions. Actions apply at once; the panel stays.
+const EditForm = ({
+	floor: f,
+	cell: c,
+	onRemove,
+}: {
+	floor: Floor;
+	cell: Cell;
+	onRemove: (r: Removed) => void;
+}) => {
+	const act = useAct();
+	const { n, cost } = useCost();
+	const downtime = useGame((s) => s.view.tower.downtime);
+	const o = f.build.find((x) => x.type === c.type);
+	const recipes = o?.recipes ?? [];
+	const r = recipes.find((x) => x.recipe === c.recipe);
+	const rate = (p: { resource: string; rate: number }) =>
+		`${n(p.rate)} ${p.resource}/s`;
+	const dup = c.duplicate.reason;
+	return (
+		<>
+			<p className="muted">
+				{[
+					f.label,
+					`${n(c.space)} space`,
+					c.apprentices > 0 &&
+						plural(n(c.apprentices), c.apprentices, "apprentice"),
+				]
+					.filter(Boolean)
+					.join(" · ")}
+			</p>
+			{c.opensWith ? (
+				<p>{opensWith(c.opensWith)}</p>
+			) : recipes.length > 0 ? (
+				<>
+					<fieldset className="options">
+						<legend className="muted">Recipe</legend>
+						{recipes.map((x) => (
+							<label key={x.recipe} className="option">
+								<input
+									type="radio"
+									className="option-radio"
+									name="edit-recipe"
+									value={x.recipe}
+									checked={x.recipe === c.recipe}
+									disabled={!!x.locked}
+									aria-label={x.recipe}
+									onChange={() => act((s) => setRecipe(s, c.index, x.recipe))}
+								/>
+								<span className="grow">
+									<strong>{x.recipe}</strong>
+									{x.locked && (
+										<small className="coral">Locked · {x.locked}</small>
+									)}
+								</span>
+							</label>
+						))}
+					</fieldset>
+					{c.pause > 0 && (
+						<p className="lilac">Switching · {formatDuration(c.pause)} left</p>
+					)}
+					{r ? (
+						<dl className="figures">
+							<dt>Makes</dt>
+							<dd>
+								{[{ resource: r.output, rate: r.makes }, ...r.by]
+									.map(rate)
+									.join(" + ")}
+							</dd>
+							{r.uses.length > 0 && (
+								<>
+									<dt>Uses</dt>
+									<dd>{r.uses.map(rate).join(" + ")}</dd>
+								</>
+							)}
+							<dt>Draws</dt>
+							<dd>{n(r.draws)} mana/s</dd>
+						</dl>
+					) : (
+						<p>Idle · pick a recipe to start it</p>
+					)}
+					<p className="muted">Rune socket · opens with the Guild</p>
+					<p className="muted">
+						Switching recipe or floor pauses this building for {n(downtime)} s.
+					</p>
+				</>
+			) : (
+				o?.purpose && <p>{purposeText(o.purpose, n)}</p>
+			)}
+			<fieldset className="edit-actions">
+				<legend className="muted">Move</legend>
+				{c.move.length === 0 && (
+					<small className="muted">No other floor yet</small>
+				)}
+				{c.move.map((m) => (
+					<button
+						key={m.floor}
+						type="button"
+						className="btn"
+						aria-label={`Move to ${m.label}`}
+						disabled={!m.ok}
+						onClick={() => act((s) => moveBuilding(s, c.index, m.floor))}
+					>
+						{m.label}
+						{!m.ok && <small>No room</small>}
+					</button>
+				))}
+			</fieldset>
+			<div className="edit-actions">
+				<button
+					type="button"
+					className="btn"
+					aria-label="Duplicate"
+					aria-describedby="edit-dup"
+					disabled={dup !== null}
+					onClick={() => act((s) => duplicateBuilding(s, c.index))}
+				>
+					Duplicate
+					<small id="edit-dup">
+						{dup === "space"
+							? `Needs ${n(c.space)} space · ${n(f.free)} free`
+							: dup === "limit"
+								? "No more can be built"
+								: dup === "stock"
+									? `Needs ${cost(c.duplicate.costs)}`
+									: cost(c.duplicate.costs)}
+					</small>
+				</button>
+				<button
+					type="button"
+					className="btn btn-remove"
+					aria-label="Remove"
+					aria-describedby="edit-refund"
+					onClick={() =>
+						onRemove({
+							type: c.type,
+							recipe: c.recipe,
+							refund: c.refund,
+							floor: f.floor,
+							label: f.label,
+						})
+					}
+				>
+					Remove
+					<small id="edit-refund">Refunds {cost(c.refund)}</small>
+				</button>
+			</div>
+		</>
+	);
+};
+
+// One native modal for both panels: a right drawer from 768px, the bottom
+// sheet below (CSS). Esc closes it natively, as does a click on the backdrop;
+// focus goes back to what opened it.
 const BuildPanel = ({
 	target,
 	onClose,
+	onRemove,
 }: {
 	target: Target | null;
 	onClose: () => void;
+	onRemove: (r: Removed) => void;
 }) => {
 	const ref = useRef<HTMLDialogElement>(null);
 	const floors = useGame((s) => s.view.tower.floors);
-	const f = target && floors.find((x) => x.floor === target.floor);
+	const edit = target?.index;
+	// The edited building may have moved floors: find it by index.
+	const f =
+		target &&
+		floors.find((x) =>
+			edit === undefined
+				? x.floor === target.floor
+				: x.cells.some((c) => c.index === edit),
+		);
+	const cell = f?.cells.find((c) => c.index === edit);
 	// Opens on a new target only: the view republishes every tick (and on each
 	// act), so keying on the floor object would reopen a panel just closed.
 	useEffect(() => {
@@ -354,14 +542,14 @@ const BuildPanel = ({
 		<dialog
 			ref={ref}
 			className="sheet drawer"
-			aria-labelledby="build-title"
+			aria-labelledby="panel-title"
 			onClick={(e) => e.target === e.currentTarget && close()}
 			onClose={onClose}
 		>
-			{f && (
+			{f && (edit === undefined || cell) && (
 				<div className="sheet-body">
 					<div className="drawer-head">
-						<h2 id="build-title">Build on {f.label}</h2>
+						<h2 id="panel-title">{cell ? cell.type : `Build on ${f.label}`}</h2>
 						<button
 							type="button"
 							className="btn"
@@ -371,10 +559,67 @@ const BuildPanel = ({
 							×
 						</button>
 					</div>
-					<BuildForm floor={f} initial={target?.type} onDone={close} />
+					{cell ? (
+						<EditForm
+							floor={f}
+							cell={cell}
+							onRemove={(r) => {
+								// Close first: removing shifts later indices, so the
+								// target must not show another building.
+								close();
+								onRemove(r);
+							}}
+						/>
+					) : (
+						<BuildForm floor={f} initial={target?.type} onDone={close} />
+					)}
 				</div>
 			)}
 		</dialog>
+	);
+};
+
+// Undo after Remove (GDD 12.5): a live status for UNDO_MS; Undo rebuilds the
+// same type, recipe and floor at the price refunded. The timer lives here, in
+// the UI; a later removal restarts it.
+const UndoNotice = ({
+	removed,
+	onDone,
+}: {
+	removed: Removed | null;
+	onDone: () => void;
+}) => {
+	const act = useAct();
+	const { cost } = useCost();
+	useEffect(() => {
+		if (!removed) return;
+		const t = setTimeout(onDone, UNDO_MS);
+		return () => clearTimeout(t);
+	}, [removed, onDone]);
+	return (
+		<div role="status" className="undo">
+			{removed && (
+				<div className="card undo-card">
+					<span className="grow">
+						Removed {removed.type} from {removed.label} · refunded{" "}
+						{cost(removed.refund)}
+					</span>
+					<button
+						type="button"
+						className="btn btn-gold"
+						onClick={() => {
+							let ok = false;
+							act((s) => {
+								ok = restoreBuilding(s, removed);
+							});
+							if (ok) onDone();
+						}}
+					>
+						Undo
+					</button>
+				</div>
+			)}
+		</div>
 	);
 };
 
@@ -499,6 +744,9 @@ const Orbit = () => {
 
 export const Buildings = () => {
 	const [target, setTarget] = useState<Target | null>(null);
+	const [removed, setRemoved] = useState<Removed | null>(null);
+	const act = useAct();
+	const dismiss = useCallback(() => setRemoved(null), []);
 	const opener = useRef<HTMLElement | null>(null);
 	const open = (t: Target) => {
 		opener.current =
@@ -534,6 +782,16 @@ export const Buildings = () => {
 			<Orbit />
 			<BuildPanel
 				target={target}
+				onRemove={(r) => {
+					const index = target?.index;
+					if (index === undefined) return;
+					let ok = false;
+					act((s) => {
+						ok = removeBuilding(s, index);
+					});
+					// A new object per removal restarts the Undo timer.
+					if (ok) setRemoved(r);
+				}}
 				onClose={() => {
 					// The opening cell may be gone (built over, or a deep link):
 					// then the floor's heading button takes focus.
@@ -546,6 +804,7 @@ export const Buildings = () => {
 					back?.focus();
 				}}
 			/>
+			<UndoNotice removed={removed} onDone={dismiss} />
 		</>
 	);
 };

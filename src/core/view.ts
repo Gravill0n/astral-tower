@@ -174,6 +174,13 @@ const floorRow = balance.buildings.find((b) => b.building === FLOOR_ROW);
 if (!floorRow) throw new Error(`Buildings: no ${FLOOR_ROW}`);
 const floorCost = buildingCost(floorRow);
 const modules = new Map(balance.buildings.map((b) => [b.building, b.module]));
+const crews = new Map(
+	balance.buildings.map((b) => [b.building, b.apprentices]),
+);
+const costs = new Map(
+	balance.buildings.map((b) => [b.building, buildingCost(b)]),
+);
+const downtime = balance.globals["Switch or move downtime"].value;
 const withRecipes = new Set(balance.recipes.map((r) => r.building));
 
 // The stack above Orbit (GDD 4.1, 4.3): the next floor to buy, then the built
@@ -191,7 +198,11 @@ const floorsView = (state: State) => {
 							{
 								index,
 								type: b.type,
+								recipe: b.recipe,
 								space: spaceOf(b.type),
+								pause: b.pause,
+								// Only buildings on a recipe need apprentices (GDD 3.4).
+								apprentices: b.recipe === null ? 0 : (crews.get(b.type) ?? 0),
 								// Recipe, "Idle", or null for buildings with no recipe.
 								role:
 									b.recipe ??
@@ -285,6 +296,10 @@ const buildCatalog = (state: State, maxFree: number) => {
 		const options = recipes.map((r) => {
 			const m = multipliers(bonusesFor(state, newBuilding(type, r.recipe)));
 			const rates = lineRates(r, m, factors);
+			const per = (p: { resource: string; qty: number }) => ({
+				resource: p.resource,
+				rate: p.qty * rates.cycles,
+			});
 			return {
 				recipe: r.recipe,
 				output: r.output,
@@ -297,6 +312,8 @@ const buildCatalog = (state: State, maxFree: number) => {
 						: r.unlock.text,
 				makes: rates.cycles * rates.output,
 				draws: rates.mana,
+				uses: r.inputs.map(per),
+				by: r.byproducts.map(per),
 				needs: row.apprentices,
 			};
 		});
@@ -396,10 +413,44 @@ export const towerView = (state: State) => {
 	);
 	return {
 		...stack,
-		floors: stack.floors.map((f) => ({
-			...f,
-			build: buildOn(options, f.free),
-		})),
+		downtime,
+		floors: stack.floors.map((f) => {
+			const build = buildOn(options, f.free);
+			return {
+				...f,
+				build,
+				// Edit panel (GDD 4.3): Move to any other floor with room,
+				// Duplicate as Build ×1 on this floor, Remove's refund.
+				cells: f.cells.map((c) => {
+					const o = build.find((x) => x.type === c.type);
+					const one = o?.buy[0];
+					const owned = run.buildings.filter((b) => b.type === c.type).length;
+					const cost = costs.get(c.type);
+					return {
+						...c,
+						move: stack.floors
+							.filter((x) => x.floor !== f.floor)
+							.map((x) => ({
+								floor: x.floor,
+								label: x.label,
+								ok: x.free >= c.space,
+							}))
+							.reverse(),
+						duplicate: {
+							costs: one?.costs ?? [],
+							reason: one?.ok
+								? null
+								: !o?.fits
+									? ("space" as const)
+									: buildRoom(state, c.type) < 1 || o.locked
+										? ("limit" as const)
+										: ("stock" as const),
+						},
+						refund: cost ? nextCost(cost, owned - 1) : [],
+					};
+				}),
+			};
+		}),
 		orbit: {
 			count: owned,
 			locked: open ? null : drillRow.unlock.text,

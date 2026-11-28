@@ -6,6 +6,7 @@ import { apprentices } from "./apprentices.ts";
 import { type Phase, phaseAt } from "./clock.ts";
 import { manaFlow } from "./mana.ts";
 import type { State } from "./state.ts";
+import { floorUse } from "./tower.ts";
 
 export type Screen =
 	| "overview"
@@ -42,8 +43,6 @@ const gates = Object.entries(GATES).map(([module, building]) => {
 		text: row.unlock.text,
 	};
 });
-const space = new Map(balance.buildings.map((b) => [b.building, b.space]));
-const startSpace = balance.globals["Starting floor space"].value;
 const cycleMs = balance.globals["Clock cycle"].value * 60_000;
 const COMING_UP = 3; // phase changes listed on the Overview, a layout choice
 
@@ -87,8 +86,7 @@ export const shellView = (state: State) => {
 	const grid = manaFlow(state, phase);
 	const crew = apprentices(state);
 	const left = leftS(state.time, phase);
-	let used = 0;
-	for (const b of state.run.buildings) used += space.get(b.type) ?? 0;
+	const floors = floorUse(state);
 	return {
 		mana: {
 			made: grid.made,
@@ -97,8 +95,11 @@ export const shellView = (state: State) => {
 			short: grid.factor < 1,
 		},
 		apprentices: { free: crew.free, needed: crew.needed },
-		// ponytail: one floor until M4 floors.
-		space: { used, total: startSpace, floors: 1 },
+		space: {
+			used: floors.reduce((n, f) => n + f.used, 0),
+			total: floors.reduce((n, f) => n + f.total, 0),
+			floors: floors.length,
+		},
 		clock: { phase, leftS: left, next: phaseAt(state.time + left * 1000) },
 		// Overview Coming up (GDD 12.3): phase changes only until later events exist.
 		comingUp: upcoming(state, COMING_UP).map((u) => ({

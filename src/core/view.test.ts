@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
 import { phaseAt } from "./clock.ts";
 import { newGame } from "./state.ts";
-import { newBuilding } from "./tower.ts";
+import { floorUse, newBuilding } from "./tower.ts";
 import { GATES, shellView, upcoming } from "./view.ts";
 
 const MIN = 60_000;
@@ -44,6 +44,21 @@ describe("shellView top bar (gdd 12.1)", () => {
 		s.run.buildings.push(newBuilding(a.building));
 		s.run.buildings.push(newBuilding(b.building));
 		expect(shellView(s).space.used).toBe(a.space + b.space);
+	});
+
+	it("sums floorUse over every built floor (gdd 4.1)", () => {
+		const s = newGame(hour);
+		s.run.floors.push("");
+		s.run.buildings.push({
+			...newBuilding(row("Crucible").building),
+			floor: 2,
+		});
+		const floors = floorUse(s);
+		expect(shellView(s).space).toEqual({
+			used: floors.reduce((n, f) => n + f.used, 0),
+			total: floors.reduce((n, f) => n + f.total, 0),
+			floors: 2,
+		});
 	});
 
 	it("marks a mana shortage", () => {

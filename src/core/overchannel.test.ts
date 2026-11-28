@@ -106,6 +106,14 @@ describe("advanceSurge (gdd 5.4)", () => {
 		expect(s.run.surge).toBeCloseTo(rate * TICK_S * (1 + 2 * steady.perLevel));
 	});
 
+	it("surge never goes below 0", () => {
+		const s = forge();
+		// Past maxLevel the factor (1 + level × perLevel) would turn negative.
+		s.run.upgrades[steady.upgrade] = Math.ceil(-1 / steady.perLevel) + 1;
+		advanceSurge(s, TICK_S);
+		expect(s.run.surge).toBe(0);
+	});
+
 	it("fills only while some building runs", () => {
 		const s = forge(max, 0);
 		s.run.buildings.push(newBuilding("Star Drill")); // Idle

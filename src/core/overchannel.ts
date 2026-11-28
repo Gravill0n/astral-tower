@@ -43,7 +43,7 @@ const hash = (n: number): number => {
 export const surgeRate = (state: State): number =>
 	(max > 1 ? (effectiveOverchannel(state) - 1) / (max - 1) : 0) *
 	fillAtMax *
-	(1 + upgradeBonus(state, SURGE_FILL));
+	Math.max(0, 1 + upgradeBonus(state, SURGE_FILL)); // never drains the meter
 
 // Fills the meter at (oc − 1)/(max − 1) × fill at max × (1 + Steady hands),
 // only while some building runs. When full, a running building picked by a

@@ -25,6 +25,9 @@ const recipe = balance.recipes[0];
 const otherRecipe = balance.recipes.find((r) => r.building !== recipe.building);
 const resource = balance.resources[0].resource;
 const upgrade = balance.upgrades[0].upgrade;
+const steadyHands = balance.upgrades.find((u) => u.upgrade === "Steady hands");
+if (!steadyHands) throw new Error("Upgrades: no Steady hands");
+const g = balance.globals;
 const spaceOf = (type: string) =>
 	balance.buildings.find((b) => b.building === type)?.space ?? 0;
 const floor = spaceOf(recipe.building) === 0 ? 0 : 1;
@@ -336,6 +339,28 @@ describe("loadSave rejects hostile input without throwing", () => {
 		if (!result.ok) expect(result.error.length).toBeLessThanOrEqual(400);
 	});
 
+	it("clamps an upgrade level over its maxLevel to maxLevel", () => {
+		const text = tampered((r) =>
+			Object.assign(r.run.upgrades as object, {
+				[steadyHands.upgrade]: steadyHands.maxLevel + 1,
+			}),
+		);
+		const result = loadSave(text);
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.upgrades[steadyHands.upgrade]).toBe(
+			steadyHands.maxLevel,
+		);
+	});
+
+	it("accepts an upgrade at exactly its maxLevel", () => {
+		const text = tampered((r) =>
+			Object.assign(r.run.upgrades as object, {
+				[steadyHands.upgrade]: steadyHands.maxLevel,
+			}),
+		);
+		expect(loadSave(text).ok).toBe(true);
+	});
+
 	it("rejects an extra top-level field", () => {
 		const raw = JSON.parse(saveToString(newGame(0)));
 		raw.extra = 1;
@@ -428,6 +453,17 @@ describe("save versions (GDD 11.3)", () => {
 			step(result.state, result.state.time + 60_000);
 			for (const [name, qty] of Object.entries(result.state.run.stock))
 				expect(qty, name).toBeGreaterThanOrEqual(0);
+		},
+	);
+
+	it.each(fixtures)(
+		"%s still saves to a loadable string after 60 s of play",
+		(file) => {
+			const result = loadSave(readFileSync(new URL(file, savesDir), "utf8"));
+			if (!result.ok) throw new Error(result.error);
+			step(result.state, result.state.time + 60_000);
+			const again = loadSave(saveToString(result.state));
+			if (!again.ok) throw new Error(again.error);
 		},
 	);
 
@@ -575,6 +611,20 @@ describe("v1 to v2 migration (GDD 4.1, 11.3)", () => {
 		]);
 	});
 
+	it("clears the recipe of an inert building, keeping type and floor", () => {
+		const raw = JSON.parse(
+			readFileSync(new URL("v1-new-game.json", savesDir), "utf8"),
+		);
+		raw.run.buildings.push({ type: "Composter", recipe: "Rich soil" });
+		const result = loadSave(JSON.stringify(raw));
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.buildings.at(-1)).toMatchObject({
+			type: "Composter",
+			recipe: null,
+			floor: 1,
+		});
+	});
+
 	it("leaves a malformed v1 save for the schema to reject", () => {
 		const raw = JSON.parse(saveToString(newGame(0)));
 		raw.version = 1;
@@ -670,6 +720,49 @@ describe("v2 floor bounds (GDD 4.1)", () => {
 			);
 		});
 		expect(loadSave(text).ok).toBe(true);
+	});
+
+	const downtime = g["Switch or move downtime"].value;
+	const sparkPause = g["Spark pause"].value;
+	const meter = g["Surge meter size"].value;
+	const timers = (pause: number, spark: number, surge: number) =>
+		tampered((r) => {
+			r.run.buildings = [{ ...placed(CRUCIBLE, 1), pause, spark }];
+			r.run.surge = surge;
+		});
+
+	it.each([
+		["just over their maxima", downtime + 1, sparkPause + 1, meter + 1],
+		["at 1e300", 1e300, 1e300, 1e300],
+	])("clamps timers %s to the maxima", (_, pause, spark, surge) => {
+		const result = loadSave(timers(pause, spark, surge));
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.buildings[0]).toMatchObject({
+			pause: downtime,
+			spark: sparkPause,
+		});
+		expect(result.state.run.surge).toBe(meter);
+	});
+
+	it("accepts timers at exactly their maxima", () => {
+		const result = loadSave(timers(downtime, sparkPause, meter));
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.buildings[0]).toMatchObject({
+			pause: downtime,
+			spark: sparkPause,
+		});
+		expect(result.state.run.surge).toBe(meter);
+	});
+
+	it("loads more Docks than Max Docks as they are (nothing is lost)", () => {
+		const text = tampered((r) => {
+			r.run.buildings = Array.from({ length: g["Max Docks"].value + 1 }, () =>
+				placed("Dock", 1),
+			);
+		});
+		const result = loadSave(text);
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.buildings).toHaveLength(g["Max Docks"].value + 1);
 	});
 
 	it("accepts an inert building with no recipe", () => {

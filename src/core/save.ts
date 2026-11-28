@@ -32,8 +32,13 @@ const Upgrade = names(balance.upgrades.map((u) => u.upgrade));
 const recipeBuilding = new Map(
 	balance.recipes.map((r) => [r.recipe, r.building]),
 );
+const maxLevel = new Map(balance.upgrades.map((u) => [u.upgrade, u.maxLevel]));
+const g = balance.globals;
 
 const amount = z.number().nonnegative(); // z.number() also rejects NaN and ±Infinity
+// Saves never break: a value over a sheet bound (the sheet may lower it later)
+// loads at the bound.
+const upTo = (max: number) => amount.transform((x) => Math.min(x, max));
 const count = z.number().int().nonnegative();
 // Partial: a missing key means 0. A plain z.record with enum keys is exhaustive in Zod 4.
 const counts = (key: z.ZodEnum, value = amount) => z.partialRecord(key, value);
@@ -77,8 +82,8 @@ const SaveSchema = z.strictObject({
 							type: BuildingType,
 							recipe: Recipe.nullable(),
 							floor: count,
-							pause: amount,
-							spark: amount,
+							pause: upTo(g["Switch or move downtime"].value),
+							spark: upTo(g["Spark pause"].value),
 						})
 						.refine(
 							(b) =>
@@ -92,20 +97,24 @@ const SaveSchema = z.strictObject({
 						}),
 				)
 				.max(MAX_BUILDINGS),
-			upgrades: counts(Upgrade, count),
+			upgrades: counts(Upgrade, count).transform((ups) =>
+				Object.fromEntries(
+					Object.entries(ups).map(([u, level]) => [
+						u,
+						Math.min(level ?? 0, maxLevel.get(u) ?? 0),
+					]),
+				),
+			),
 			produced: counts(z.enum([...Resource.options, "Mana"])),
 			handMined: counts(Resource),
 			milestones: z.partialRecord(MilestoneSchema, z.literal(true)),
 			jarMana: amount,
-			overchannel: z
-				.number()
-				.min(1)
-				.max(balance.globals["Overchannel max"].value),
+			overchannel: z.number().min(1).max(g["Overchannel max"].value),
 			recruited: count,
 			recruitQueue: count,
 			recruitProgress: amount.max(recruitTime),
 			floors: z.array(z.string().max(MAX_FLOOR_NAME)).min(1).max(MAX_FLOORS),
-			surge: amount,
+			surge: upTo(g["Surge meter size"].value),
 			sparks: count,
 		})
 		.superRefine(checkFloors),
@@ -117,7 +126,8 @@ const SaveSchema = z.strictObject({
 export type Migrations = Record<number, (raw: unknown) => unknown>;
 export const MIGRATIONS: Migrations = {
 	// v2 (M4): Orbit takes the space-0 buildings; the others fill the lowest
-	// floor with room in save order, adding floors so nothing is lost. Anything
+	// floor with room in save order, adding floors so nothing is lost. Inert
+	// buildings (not running until their module) lose their recipe. Anything
 	// malformed passes through for the schema to reject.
 	1: (raw) => {
 		const save = raw as { run?: { buildings?: unknown } | null };
@@ -125,7 +135,7 @@ export const MIGRATIONS: Migrations = {
 		if (!Array.isArray(buildings) || buildings.length > MAX_BUILDINGS)
 			return { ...save, version: 2 };
 		const free = [floorSpace(1)]; // free[i] is floor i + 1's free space
-		const placed = buildings.map((b: { type?: unknown }) => {
+		const placed = buildings.map((b: { type?: unknown; recipe?: unknown }) => {
 			const space = spaceOf(String(b?.type));
 			let floor = 0;
 			if (space > 0) {
@@ -133,7 +143,8 @@ export const MIGRATIONS: Migrations = {
 				if (floor === 0) floor = free.push(floorSpace(free.length + 1));
 				free[floor - 1] -= space;
 			}
-			return { ...b, floor, pause: 0, spark: 0 };
+			const recipe = isInert(String(b?.type)) ? null : b?.recipe;
+			return { ...b, recipe, floor, pause: 0, spark: 0 };
 		});
 		return {
 			...save,

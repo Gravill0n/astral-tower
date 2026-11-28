@@ -83,7 +83,7 @@ const count = (state: State, resource: string, qty: number) => {
 	state.run.produced[resource] = (state.run.produced[resource] ?? 0) + qty;
 };
 
-// Runs every non-Idle building for dt s, recipes in Recipes-tab order, so a
+// Runs every non-Idle building not paused by downtime or a spark for dt s, recipes in Recipes-tab order, so a
 // line sees what earlier lines made this tick. Each line runs at the share its
 // inputs in stock and the room under its main output's cap allow. Lines with
 // output "Mana" feed the grid: their mana is returned, not stored or counted.
@@ -94,7 +94,7 @@ export const runLines = (state: State, dt: number, f: Factors) => {
 	// One pass over buildings, grouped by recipe in instance order.
 	const byRecipe = new Map<string, Building[]>();
 	for (const b of state.run.buildings) {
-		if (b.recipe === null) continue;
+		if (b.recipe === null || b.pause > 0 || b.spark > 0) continue;
 		if (b.type === STARLIGHT_COLLECTOR && !f.starlight) continue;
 		const list = byRecipe.get(b.recipe);
 		if (list) list.push(b);

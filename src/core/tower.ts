@@ -1,7 +1,13 @@
 // Floors and placement (GDD 4.1). Floor 0 is Orbit: space-0 buildings only,
 // no space limit. Floors 1…n hold everything else.
 import { balance } from "../data/index.ts";
-import { affordable, buildingCost, nextCost, spend } from "./cost.ts";
+import {
+	affordable,
+	buildingCost,
+	buyBuilding,
+	nextCost,
+	spend,
+} from "./cost.ts";
 import {
 	type Building,
 	MAX_FLOOR_NAME,
@@ -102,5 +108,91 @@ export const renameFloor = (
 		.slice(0, MAX_FLOOR_NAME)
 		.replace(/[\uD800-\uDBFF]$/, "")
 		.trimEnd();
+	return true;
+};
+
+const downtime = balance.globals["Switch or move downtime"].value;
+
+// Puts building `index` on `recipe`, or Idle (null) at once. A change onto a
+// recipe starts the downtime (GDD 4.3); its current recipe is a no-op. False
+// and state untouched for a bad index or a recipe locked or of another type.
+export const setRecipe = (
+	state: State,
+	index: number,
+	recipe: string | null,
+): boolean => {
+	const b = state.run.buildings[index];
+	if (!b) return false;
+	if (recipe === b.recipe) return true;
+	if (recipe !== null) {
+		const row = balance.recipes.find((r) => r.recipe === recipe);
+		if (
+			row?.building !== b.type ||
+			!state.unlocked.includes(`recipes/${recipe}`)
+		)
+			return false;
+	}
+	b.recipe = recipe;
+	b.pause = recipe === null ? 0 : downtime;
+	return true;
+};
+
+// Steppers (GDD 5.3). −: the most recently placed building on `recipe` goes
+// Idle. +: the most recently placed Idle `type` building goes onto `recipe`.
+export const stepDown = (state: State, recipe: string): boolean =>
+	setRecipe(
+		state,
+		state.run.buildings.findLastIndex((b) => b.recipe === recipe),
+		null,
+	);
+
+export const stepUp = (state: State, type: string, recipe: string): boolean =>
+	setRecipe(
+		state,
+		state.run.buildings.findLastIndex(
+			(b) => b.type === type && b.recipe === null,
+		),
+		recipe,
+	);
+
+// Sends building `index` to another built floor with room; starts the
+// downtime. Orbit buildings stay on Orbit.
+export const moveBuilding = (
+	state: State,
+	index: number,
+	floor: number,
+): boolean => {
+	const b = state.run.buildings[index];
+	if (!b || b.floor === 0 || b.floor === floor) return false;
+	if (!placeFor(state, b.type, 1, floor)) return false;
+	b.floor = floor;
+	b.pause = downtime;
+	return true;
+};
+
+// Buys one more of building `index`'s type, recipe (Idle stays Idle) and floor
+// at the normal cost; all-or-nothing like buyBuilding.
+export const duplicateBuilding = (state: State, index: number): boolean => {
+	const b = state.run.buildings[index];
+	if (!b) return false;
+	const { type, recipe, floor } = b;
+	if (!buyBuilding(state, type, 1, { floor, recipe: recipe ?? undefined }))
+		return false;
+	if (recipe === null)
+		state.run.buildings[state.run.buildings.length - 1].recipe = null;
+	return true;
+};
+
+// Removes building `index` and refunds the price to rebuild it,
+// nextCost(owned − 1), in full even above a cap (GDD 4.3).
+export const removeBuilding = (state: State, index: number): boolean => {
+	const b = state.run.buildings[index];
+	const row = b && balance.buildings.find((r) => r.building === b.type);
+	if (!row) return false;
+	const owned = state.run.buildings.filter((o) => o.type === b.type).length;
+	state.run.buildings.splice(index, 1);
+	const stock = state.run.stock;
+	for (const c of nextCost(buildingCost(row), owned - 1))
+		stock[c.resource] = (stock[c.resource] ?? 0) + c.qty;
 	return true;
 };

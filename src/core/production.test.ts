@@ -136,6 +136,16 @@ describe("runLines (gdd 5.1, 3.1)", () => {
 		expect(s.run.stock).toEqual({});
 	});
 
+	it("skips paused and sparked buildings, which draw no mana", () => {
+		const s = withLines(brass, 2);
+		s.run.buildings[0].pause = 1;
+		s.run.buildings[1].spark = 1;
+		s.run.stock[brassIn.resource] = 100;
+		const flow = runLines(s, brass.time, ones);
+		expect(flow.drawn).toBe(0);
+		expect(s.run.stock).toEqual({ [brassIn.resource]: 100 });
+	});
+
 	it("runs a line short of inputs at the input-limited share", () => {
 		const s = withLines(brass, 1);
 		s.run.stock[brassIn.resource] = brassIn.qty / 2; // half of one cycle

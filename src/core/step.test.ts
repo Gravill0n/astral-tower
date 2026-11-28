@@ -14,7 +14,7 @@ import {
 import { loadSave, saveToString } from "./save.ts";
 import { newGame, type State, TICK } from "./state.ts";
 import { step, TICK_S, tick } from "./step.ts";
-import { newBuilding } from "./tower.ts";
+import { newBuilding, setRecipe } from "./tower.ts";
 import { updateUnlocks } from "./unlocks.ts";
 
 const H = 3_600_000;
@@ -99,6 +99,45 @@ describe("tick", () => {
 	});
 });
 
+describe("downtime (gdd 4.3, 11.1)", () => {
+	const downtime = balance.globals["Switch or move downtime"].value;
+	const ore = "Ember ore";
+	const switched = () => {
+		const s = newGame(start);
+		s.unlocked.push("recipes/Mine Ember ore");
+		s.run.buildings.push(newBuilding("Star Drill"));
+		setRecipe(s, 0, "Mine Ember ore");
+		return s;
+	};
+
+	it("makes nothing for exactly the downtime, then resumes", () => {
+		const s = switched();
+		step(s, start + downtime * TICK);
+		expect(s.run.stock[ore] ?? 0).toBe(0);
+		expect(s.run.buildings[0].pause).toBe(0);
+		step(s, start + (downtime + 1) * TICK);
+		expect(s.run.stock[ore]).toBeGreaterThan(0);
+	});
+
+	it("counts the spark pause down too", () => {
+		const s = newGame(start);
+		s.run.buildings.push({ ...newBuilding("Star Drill"), spark: 2.5 });
+		step(s, start + 2 * TICK);
+		expect(s.run.buildings[0].spark).toBeCloseTo(0.5);
+		step(s, start + 3 * TICK);
+		expect(s.run.buildings[0].spark).toBe(0);
+	});
+
+	it("gives the same state stepped per second or in one call", () => {
+		const end = start + (downtime + 30) * TICK;
+		const once = switched();
+		step(once, end);
+		const perSecond = switched();
+		for (let t = start + TICK; t <= end; t += TICK) step(perSecond, t);
+		expect(perSecond).toEqual(once);
+	});
+});
+
 describe("step rejects a non-finite or unsafe now", () => {
 	for (const now of [
 		Number.NaN,
@@ -172,6 +211,10 @@ const slowTick = (state: State, phase: Phase) => {
 	run.produced[MANA] =
 		(run.produced[MANA] ?? 0) + baseMana * TICK_S + lines.made;
 	advanceRecruits(state, TICK_S);
+	for (const b of run.buildings) {
+		b.pause = Math.max(0, b.pause - TICK_S);
+		b.spark = Math.max(0, b.spark - TICK_S);
+	}
 	run.elapsed += TICK_S;
 	if (atLeast(run.elapsed, balance.globals["Clock cycle"].value * 60))
 		run.milestones.clockCycle = true;

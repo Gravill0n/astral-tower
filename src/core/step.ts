@@ -46,6 +46,11 @@ export const tick = (state: State, phase: Phase): void => {
 	// Supplied mana: base + Attuners + Collectors (GDD 3.3).
 	run.produced[MANA] = (run.produced[MANA] ?? 0) + baseMana * dt + lines.made;
 	advanceRecruits(state, dt);
+	// Downtime and spark pauses end on tick boundaries, offline as online.
+	for (const b of run.buildings) {
+		b.pause = Math.max(0, b.pause - dt);
+		b.spark = Math.max(0, b.spark - dt);
+	}
 	run.elapsed += dt;
 	if (atLeast(run.elapsed, cycleS)) run.milestones.clockCycle = true;
 	updateUnlocks(state);

@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
+import { buildingCost, buyBuilding, nextCost } from "./cost.ts";
+import { cap } from "./production.ts";
 import { MAX_FLOOR_NAME, MAX_FLOORS, newGame } from "./state.ts";
 import {
 	buyFloor,
+	duplicateBuilding,
 	FLOOR_ROW,
+	floorSpace,
 	floorUse,
+	moveBuilding,
 	newBuilding,
+	removeBuilding,
 	renameFloor,
+	setRecipe,
 	spaceOf,
+	stepDown,
+	stepUp,
 } from "./tower.ts";
 import { updateUnlocks } from "./unlocks.ts";
 
@@ -125,5 +134,205 @@ describe("renameFloor (gdd 4.1)", () => {
 		for (const i of [0, 2, -1, 1.5, Number.NaN])
 			expect(renameFloor(s, i, "Forge")).toBe(false);
 		expect(s.run.floors).toEqual([""]);
+	});
+});
+
+const downtime = balance.globals["Switch or move downtime"].value;
+const DRILL = "Star Drill";
+const EMBER = "Mine Ember ore";
+const FROST = "Mine Frost ore";
+
+// Drills on Ember ore with both Ember and Frost recipes open.
+const drills = (n: number, recipe: string | null = EMBER) => {
+	const s = newGame(0);
+	s.unlocked.push(`recipes/${EMBER}`, `recipes/${FROST}`);
+	for (let i = 0; i < n; i++) s.run.buildings.push(newBuilding(DRILL, recipe));
+	return s;
+};
+
+describe("setRecipe (gdd 4.3, 5.3)", () => {
+	it("switching onto a recipe starts the downtime", () => {
+		const s = drills(1);
+		expect(setRecipe(s, 0, FROST)).toBe(true);
+		expect(s.run.buildings[0]).toMatchObject({
+			recipe: FROST,
+			pause: downtime,
+		});
+	});
+
+	it("going from Idle onto a recipe starts the downtime too", () => {
+		const s = drills(1, null);
+		expect(setRecipe(s, 0, EMBER)).toBe(true);
+		expect(s.run.buildings[0].pause).toBe(downtime);
+	});
+
+	it("Idle takes effect at once", () => {
+		const s = drills(1);
+		expect(setRecipe(s, 0, null)).toBe(true);
+		expect(s.run.buildings[0]).toMatchObject({ recipe: null, pause: 0 });
+	});
+
+	it("the current recipe is a no-op with no downtime", () => {
+		const s = drills(1);
+		expect(setRecipe(s, 0, EMBER)).toBe(true);
+		expect(s.run.buildings[0].pause).toBe(0);
+	});
+
+	it("refuses another type's recipe, a locked or unknown recipe and a bad index", () => {
+		const s = drills(1);
+		s.unlocked.push("recipes/Emberbrass");
+		const before = structuredClone(s);
+		expect(setRecipe(s, 0, "Emberbrass")).toBe(false);
+		expect(setRecipe(s, 0, "Mine Glimmer ore")).toBe(false);
+		expect(setRecipe(s, 0, "Nope")).toBe(false);
+		for (const i of [1, -1, 0.5, Number.NaN])
+			expect(setRecipe(s, i, FROST)).toBe(false);
+		expect(s).toEqual(before);
+	});
+});
+
+describe("stepDown / stepUp (gdd 5.3)", () => {
+	it("− moves the most recently placed building on the recipe to Idle", () => {
+		const s = drills(3);
+		expect(stepDown(s, EMBER)).toBe(true);
+		expect(s.run.buildings.map((b) => b.recipe)).toEqual([EMBER, EMBER, null]);
+		expect(s.run.buildings[2].pause).toBe(0);
+	});
+
+	it("+ takes an Idle building of that type onto the recipe, with downtime", () => {
+		const s = drills(2);
+		s.run.buildings[0].recipe = null;
+		expect(stepUp(s, DRILL, FROST)).toBe(true);
+		expect(s.run.buildings[0]).toMatchObject({
+			recipe: FROST,
+			pause: downtime,
+		});
+	});
+
+	it("refuses with nothing to move or a recipe of another type, state untouched", () => {
+		const s = drills(1);
+		s.unlocked.push("recipes/Emberbrass");
+		const before = structuredClone(s);
+		expect(stepDown(s, FROST)).toBe(false);
+		expect(stepUp(s, DRILL, FROST)).toBe(false);
+		expect(s).toEqual(before);
+		s.run.buildings[0].recipe = null;
+		const idle = structuredClone(s);
+		expect(stepUp(s, DRILL, "Emberbrass")).toBe(false);
+		expect(stepUp(s, "Crucible", EMBER)).toBe(false);
+		expect(s).toEqual(idle);
+	});
+
+	it("keeps the section total equal to buildings owned", () => {
+		const s = drills(4);
+		stepDown(s, EMBER);
+		stepDown(s, EMBER);
+		stepUp(s, DRILL, FROST);
+		const on = (r: string | null) =>
+			s.run.buildings.filter((b) => b.recipe === r).length;
+		expect([on(EMBER), on(FROST), on(null)]).toEqual([2, 1, 1]);
+	});
+});
+
+const CRUCIBLE = "Crucible";
+const crucibleRow = balance.buildings.find((b) => b.building === CRUCIBLE);
+if (!crucibleRow) throw new Error("no Crucible row");
+
+// n Crucibles on floor 1 and a second, empty floor; Crucibles unlocked.
+const crucibles = (n: number) => {
+	const s = newGame(0);
+	s.run.floors.push("");
+	s.unlocked.push(`buildings/${CRUCIBLE}`, "recipes/Emberbrass");
+	for (let i = 0; i < n; i++)
+		s.run.buildings.push(newBuilding(CRUCIBLE, "Emberbrass"));
+	return s;
+};
+
+describe("moveBuilding (gdd 4.3)", () => {
+	it("moves to a floor with room and starts the downtime", () => {
+		const s = crucibles(1);
+		expect(moveBuilding(s, 0, 2)).toBe(true);
+		expect(s.run.buildings[0]).toMatchObject({ floor: 2, pause: downtime });
+	});
+
+	it("refuses a full, unbuilt or same floor, Orbit and a bad index, state untouched", () => {
+		const s = crucibles(1);
+		for (let i = 0; i < floorSpace(2); i++)
+			s.run.buildings.push({ ...newBuilding(CRUCIBLE), floor: 2 });
+		s.run.buildings.push(newBuilding(DRILL, EMBER));
+		const drill = s.run.buildings.length - 1;
+		const before = structuredClone(s);
+		for (const f of [2, 3, 1, 0, -1, 1.5, Number.NaN])
+			expect(moveBuilding(s, 0, f)).toBe(false);
+		expect(moveBuilding(s, drill, 1)).toBe(false);
+		expect(moveBuilding(s, 99, 2)).toBe(false);
+		expect(s).toEqual(before);
+	});
+});
+
+describe("duplicateBuilding (gdd 4.3)", () => {
+	it("builds the same type and recipe on the same floor at the normal cost", () => {
+		const s = crucibles(1);
+		s.run.buildings[0].floor = 2;
+		const [c] = nextCost(buildingCost(crucibleRow), 1);
+		s.run.stock[c.resource] = c.qty;
+		expect(duplicateBuilding(s, 0)).toBe(true);
+		expect(s.run.buildings[1]).toEqual({
+			...newBuilding(CRUCIBLE, "Emberbrass"),
+			floor: 2,
+		});
+		expect(s.run.stock[c.resource]).toBe(0);
+	});
+
+	it("keeps an Idle building Idle", () => {
+		const s = crucibles(1);
+		s.run.buildings[0].recipe = null;
+		s.run.stock[crucibleRow.costs[0].resource] = 1e9;
+		expect(duplicateBuilding(s, 0)).toBe(true);
+		expect(s.run.buildings[1].recipe).toBeNull();
+	});
+
+	it("refuses without space, stock or a valid index, state untouched", () => {
+		const poor = crucibles(1);
+		const poorBefore = structuredClone(poor);
+		expect(duplicateBuilding(poor, 0)).toBe(false);
+		expect(duplicateBuilding(poor, 5)).toBe(false);
+		expect(poor).toEqual(poorBefore);
+
+		const full = crucibles(start);
+		full.run.stock[crucibleRow.costs[0].resource] = 1e9;
+		const fullBefore = structuredClone(full);
+		expect(duplicateBuilding(full, 0)).toBe(false);
+		expect(full).toEqual(fullBefore);
+	});
+});
+
+describe("removeBuilding (gdd 4.3)", () => {
+	it("refunds the price to rebuild, so remove then rebuild changes no stock", () => {
+		const s = crucibles(3);
+		s.run.buildings[1].floor = 2;
+		const [c] = nextCost(buildingCost(crucibleRow), 2);
+		s.run.stock[c.resource] = 7;
+		expect(removeBuilding(s, 1)).toBe(true);
+		expect(s.run.buildings).toHaveLength(2);
+		expect(s.run.stock[c.resource]).toBe(7 + c.qty);
+		expect(buyBuilding(s, CRUCIBLE, 1, { floor: 2 })).toBe(true);
+		expect(s.run.stock[c.resource]).toBe(7);
+	});
+
+	it("refunds in full above the cap", () => {
+		const s = crucibles(1);
+		const [c] = nextCost(buildingCost(crucibleRow), 0);
+		s.run.stock[c.resource] = cap(s, c.resource);
+		expect(removeBuilding(s, 0)).toBe(true);
+		expect(s.run.stock[c.resource]).toBe(cap(s, c.resource) + c.qty);
+	});
+
+	it("refuses a bad index, state untouched", () => {
+		const s = crucibles(1);
+		const before = structuredClone(s);
+		for (const i of [1, -1, 0.5, Number.NaN])
+			expect(removeBuilding(s, i)).toBe(false);
+		expect(s).toEqual(before);
 	});
 });

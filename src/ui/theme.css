@@ -1373,3 +1373,66 @@ fieldset.build {
 .recipe-details p {
 	margin: 8px 0 0;
 }
+
+/* Overchannel (GDD 5.4): slider and Surge meter in the Foundry header; the
+   global reduced-motion rule stops the spark twinkle. */
+.overchannel {
+	display: grid;
+	gap: 8px;
+	margin-bottom: 16px;
+}
+
+.overchannel-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.overchannel-row label {
+	min-width: 7em;
+}
+
+.overchannel-bar {
+	flex: 1 1 160px;
+	min-width: 0;
+	min-height: 24px;
+	accent-color: var(--gold);
+}
+
+.sparks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.spark {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 4px 4px 12px;
+	border: 1px solid var(--gold);
+	border-radius: 999px;
+	overflow-wrap: anywhere;
+}
+
+.spark .btn {
+	flex: none;
+	white-space: nowrap;
+}
+
+.spark-star {
+	color: var(--gold-hi);
+	animation: spark-twinkle 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes spark-twinkle {
+	to {
+		opacity: 0.4;
+		transform: scale(0.8);
+	}
+}

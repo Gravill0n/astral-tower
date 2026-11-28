@@ -6,8 +6,9 @@ import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { EPSILON } from "../core/cost.ts";
 import type { FoundryView } from "../core/foundry.ts";
+import { setOverchannel, tidySpark } from "../core/overchannel.ts";
 import { stepDown, stepUp } from "../core/tower.ts";
-import { formatNumber, formatRate } from "./format.ts";
+import { formatDuration, formatNumber, formatRate } from "./format.ts";
 import { useAct, useGame } from "./Shell.tsx";
 
 type Section = FoundryView["sections"][number];
@@ -244,6 +245,80 @@ const Ratios = () => {
 	);
 };
 
+// Overchannel (GDD 5.4, 12.2): absent until a Mana Jar is owned. The slider
+// sets every line's speed and draw; the Surge meter fills above 100%; each
+// spark can be tidied at once. The spark twinkle stops under reduced motion.
+const Overchannel = () => {
+	const oc = useGame((s) => s.view.foundry.overchannel);
+	const act = useAct();
+	const { format, n } = useN();
+	if (!oc.on) return null;
+	const pct = Math.round(oc.value * 100);
+	return (
+		<section className="card overchannel" aria-label="Overchannel">
+			<div className="overchannel-row">
+				<label htmlFor="overchannel">
+					<strong>Overchannel</strong>
+				</label>
+				<input
+					id="overchannel"
+					className="overchannel-bar"
+					type="range"
+					min={100}
+					max={Math.round(oc.max * 100)}
+					step={5}
+					value={pct}
+					aria-valuetext={`${n(pct)}%`}
+					onChange={(e) =>
+						act((s) => setOverchannel(s, Number(e.target.value) / 100))
+					}
+				/>
+				<span>{n(pct)}%</span>
+			</div>
+			<div className="overchannel-row">
+				<label htmlFor="surge">
+					<strong>Surge</strong>
+				</label>
+				<meter
+					id="surge"
+					className="overchannel-bar"
+					min={0}
+					max={oc.meter}
+					value={oc.surge}
+				/>
+				<span className="muted">
+					{n(oc.surge)} / {n(oc.meter)} · {formatRate(oc.rate, format, "s")}
+				</span>
+			</div>
+			{oc.sparks.length > 0 && (
+				<ul className="sparks" aria-label="Sparks">
+					{oc.sparks.map((s) => {
+						const what = [s.type, s.recipe].filter(Boolean).join(" · ");
+						return (
+							<li key={s.index} className="spark">
+								<span aria-hidden="true" className="spark-star">
+									✦
+								</span>
+								<span>
+									Spark on {what} · {formatDuration(s.left)}
+								</span>
+								<button
+									type="button"
+									className="btn"
+									aria-label={`Tidy the spark on ${what}`}
+									onClick={() => act((st) => tidySpark(st, s.index))}
+								>
+									Tidy
+								</button>
+							</li>
+						);
+					})}
+				</ul>
+			)}
+		</section>
+	);
+};
+
 export const Foundry = () => {
 	const sections = useGame((s) => s.view.foundry.sections);
 	const bottleneck = useGame((s) => s.view.foundry.bottleneck);
@@ -282,6 +357,7 @@ export const Foundry = () => {
 					<strong className="loss">{n(short)} apprentices short</strong>
 				)}
 			</p>
+			<Overchannel />
 			<div className="foundry-grid">
 				<div className="foundry">
 					{sections.map((s) => (

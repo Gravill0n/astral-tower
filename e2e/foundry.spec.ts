@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import fixture from "../src/core/saves/v2-two-floors.json" with {
 	type: "json",
 };
+// The raw sheet JSON: src/data/index.ts imports it without the attribute Node needs.
+import balance from "../src/data/balance.json" with { type: "json" };
 
 let errors: string[] = [];
 
@@ -122,4 +124,65 @@ test("ratios panel and bottleneck glow", async ({ page, isMobile }) => {
 		.boundingBox();
 	const name = await glow.getByText(/^Mine Ember ore ×/).boundingBox();
 	expect(Math.abs((toggle?.y ?? 0) - (name?.y ?? 99))).toBeLessThan(24);
+});
+
+// Overchannel (GDD 5.4): the slider (keyboard) raises mana drawn ×max in the
+// header and top bar at once; the meter fills, a spark shows, Tidy clears it.
+test("overchannel slider, surge meter and sparks", async ({
+	page,
+	isMobile,
+}) => {
+	const g = balance.globals;
+	const max = g["Overchannel max"].value;
+	const meter = g["Surge meter size"].value;
+	const surge = meter - 3 * g["Surge fill at max Overchannel"].value;
+	const t0 = Math.floor(Date.now() / 1000) * 1000;
+	await page.clock.install({ time: t0 });
+	const save = JSON.stringify({
+		...fixture,
+		time: t0,
+		run: {
+			...fixture.run,
+			surge,
+			buildings: fixture.run.buildings.map((b) => ({ ...b, spark: 0 })),
+		},
+	});
+	await page.addInitScript((s) => {
+		if (!localStorage.getItem("astral-tower:save"))
+			localStorage.setItem("astral-tower:save", s);
+	}, save);
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.goto("/#/foundry");
+
+	const slider = page.getByRole("slider", { name: "Overchannel" });
+	const head = page.locator(".foundry-head");
+	const drawn = async () =>
+		Number((await head.textContent())?.match(/([\d.]+) of/)?.[1]);
+	await slider.focus();
+	await page.keyboard.press("Home");
+	await expect(slider).toHaveValue("100");
+	const base = await drawn();
+	expect(base).toBeGreaterThan(0);
+	await page.keyboard.press("End");
+	await expect(slider).toHaveValue(String(Math.round(max * 100)));
+	await expect(slider).toHaveAttribute("aria-valuetext", `${max * 100}%`);
+	expect(await drawn()).toBeCloseTo(base * max, 0);
+	const top = page.getByRole("banner").getByRole("group", { name: "Mana" });
+	// The mobile top bar shows the net only.
+	if (!isMobile) await expect(top).toContainText(`${await drawn()} drawn`);
+
+	const sparks = page.getByRole("list", { name: "Sparks" });
+	await expect(sparks).toHaveCount(0);
+	await page.clock.runFor(5000);
+	const chip = sparks.getByRole("listitem");
+	await expect(chip).toHaveCount(1);
+	await expect(chip).toContainText(/Spark on .+ · 0:\d\d/);
+	expect(
+		await chip
+			.locator(".spark-star")
+			.evaluate((e) => getComputedStyle(e).animationName),
+	).toBe("none");
+	await chip.getByRole("button", { name: /^Tidy the spark on / }).click();
+	await expect(sparks).toHaveCount(0);
+	await expect(page.getByRole("meter", { name: "Surge" })).toBeVisible();
 });

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
 import { phaseAt } from "./clock.ts";
 import { FOUNDRY_TYPES, type FoundryView, foundryView } from "./foundry.ts";
+import { MANA_JAR } from "./mana.ts";
+import { setOverchannel } from "./overchannel.ts";
 import { cap } from "./production.ts";
 import { newGame, type State, TICK } from "./state.ts";
 import { nextTick, tick } from "./step.ts";
@@ -270,5 +272,48 @@ describe("bottleneck and ratio helper (gdd 5.3)", () => {
 		expect(row(v, frame.recipe).uptime).toBe(0);
 		expect(row(v, attune.recipe).uptime).toBe(0);
 		expect(v.bottleneck).toBe(frame.recipe);
+	});
+});
+
+describe("overchannel in foundryView (gdd 5.4)", () => {
+	const g = balance.globals;
+	const jarred = () => {
+		const s = chain(100);
+		s.run.buildings.push(newBuilding(MANA_JAR));
+		return s;
+	};
+
+	it("is off without a Mana Jar, whatever the run holds", () => {
+		const s = chain(100);
+		s.run.overchannel = 1.5;
+		const oc = foundryView(s).overchannel;
+		expect(oc.on).toBe(false);
+		expect(oc.value).toBe(1);
+	});
+
+	it("gives value, max, meter and the fill rate of one real tick", () => {
+		const s = jarred();
+		s.run.surge = 10;
+		setOverchannel(s, g["Overchannel max"].value);
+		const oc = foundryView(s).overchannel;
+		expect(oc).toMatchObject({
+			on: true,
+			value: g["Overchannel max"].value,
+			max: g["Overchannel max"].value,
+			surge: 10,
+			meter: g["Surge meter size"].value,
+		});
+		const copy = structuredClone(s);
+		tick(copy, phaseAt(copy.time));
+		expect(oc.rate).toBeCloseTo((copy.run.surge - 10) / (TICK / 1000));
+		expect(oc.rate).toBeCloseTo(g["Surge fill at max Overchannel"].value);
+	});
+
+	it("lists sparked buildings with their index and time left", () => {
+		const s = jarred();
+		s.run.buildings[5].spark = 24;
+		expect(foundryView(s).overchannel.sparks).toEqual([
+			{ index: 5, type: CRUCIBLE, recipe: brass.recipe, left: 24 },
+		]);
 	});
 });

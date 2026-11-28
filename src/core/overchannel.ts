@@ -38,6 +38,13 @@ const hash = (n: number): number => {
 	return (h ^ (h >>> 16)) >>> 0;
 };
 
+// Surge points/s while some building runs: (oc − 1)/(max − 1) × fill at max
+// × (1 + Steady hands).
+export const surgeRate = (state: State): number =>
+	(max > 1 ? (effectiveOverchannel(state) - 1) / (max - 1) : 0) *
+	fillAtMax *
+	(1 + upgradeBonus(state, SURGE_FILL));
+
 // Fills the meter at (oc − 1)/(max − 1) × fill at max × (1 + Steady hands),
 // only while some building runs. When full, a running building picked by a
 // hash of state.time gets a spark, the meter empties and run.sparks counts it.
@@ -51,12 +58,7 @@ export const advanceSurge = (
 		runs(b, phase.starlightCollector),
 	);
 	if (running.length === 0) return;
-	const oc = effectiveOverchannel(state);
-	run.surge +=
-		(max > 1 ? (oc - 1) / (max - 1) : 0) *
-		fillAtMax *
-		(1 + upgradeBonus(state, SURGE_FILL)) *
-		dt;
+	run.surge += surgeRate(state) * dt;
 	if (!atLeast(run.surge, meter)) return;
 	running[hash(state.time / TICK) % running.length].spark = sparkPause;
 	run.surge = 0;

@@ -6,7 +6,11 @@ import { apprentices } from "./apprentices.ts";
 import { phaseAt } from "./clock.ts";
 import { EPSILON } from "./cost.ts";
 import { manaFlow } from "./mana.ts";
-import { effectiveOverchannel } from "./overchannel.ts";
+import {
+	effectiveOverchannel,
+	overchannelOn,
+	surgeRate,
+} from "./overchannel.ts";
 import {
 	bonusesFor,
 	cap,
@@ -37,6 +41,7 @@ const crews = new Map(
 );
 const recipeOrder = new Map(balance.recipes.map((r, i) => [r.recipe, i]));
 const order = (recipe: string) => recipeOrder.get(recipe) ?? 0;
+const g = balance.globals;
 const foundryResources = balance.resources
 	.filter((r) => r.module === "Foundry")
 	.map((r) => r.resource);
@@ -171,9 +176,25 @@ export const foundryView = (
 	const bottleneck = worst
 		? (producers(worst.input).find(live)?.row.recipe ?? worst.row.recipe)
 		: null;
+	const anyRuns = run.buildings.some((b) => runs(b, phase.starlightCollector));
 	return {
 		sections,
 		bottleneck,
+		// Overchannel (5.4): the slider, the Surge meter and sparked buildings.
+		overchannel: {
+			on: overchannelOn(state),
+			value: effectiveOverchannel(state),
+			max: g["Overchannel max"].value,
+			surge: run.surge,
+			meter: g["Surge meter size"].value,
+			// What the next tick adds: nothing while no building runs.
+			rate: anyRuns ? surgeRate(state) : 0,
+			sparks: run.buildings.flatMap((b, index) =>
+				b.spark > 0
+					? [{ index, type: b.type, recipe: b.recipe, left: b.spark }]
+					: [],
+			),
+		},
 		// Every Foundry resource in stock, produced this run, or changing.
 		ratios: foundryResources
 			.filter(

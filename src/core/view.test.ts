@@ -1,10 +1,21 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
 import { phaseAt } from "./clock.ts";
 import { buildingCost, bulkCost, buyBuilding, nextCost } from "./cost.ts";
 import { cap, mineByHand } from "./production.ts";
+import { loadSave } from "./save.ts";
 import { newGame } from "./state.ts";
-import { floorUse, newBuilding, stepDown, stepUp } from "./tower.ts";
+import { step } from "./step.ts";
+import {
+	buyFloor,
+	FLOOR_ROW,
+	floorUse,
+	newBuilding,
+	renameFloor,
+	stepDown,
+	stepUp,
+} from "./tower.ts";
 import { GATES, STAR_DRILL, shellView, towerView, upcoming } from "./view.ts";
 
 const MIN = 60_000;
@@ -270,5 +281,134 @@ describe("towerView Orbit (gdd 4.1, 4.3 Floor 0 · Orbit)", () => {
 		const v = towerView(s);
 		expect(s).toEqual(before);
 		expect(shellView(s).tower).toEqual(v);
+	});
+});
+
+describe("towerView floors (gdd 4.1, 4.3 stack, rows, grid)", () => {
+	const floorRow = row(FLOOR_ROW);
+	const frames = floorRow.costs[0];
+	const start = g["Starting floor space"].value;
+	const fixture = () => {
+		const loaded = loadSave(
+			readFileSync(
+				new URL("./saves/v2-two-floors.json", import.meta.url),
+				"utf8",
+			),
+		);
+		if (!loaded.ok) throw new Error(loaded.error);
+		return loaded.state;
+	};
+
+	it("shows a new game: floor 1 empty and open, floor 2 locked behind its unlock", () => {
+		const v = towerView(newGame(hour));
+		expect(v.floors).toHaveLength(1);
+		expect(v.floors[0]).toMatchObject({
+			floor: 1,
+			label: "Floor 1",
+			used: 0,
+			total: start,
+			free: start,
+			chips: [],
+			cells: [],
+		});
+		expect(v.open).toBe(1);
+		expect(v.next).toEqual({
+			floor: 2,
+			costs: nextCost(buildingCost(floorRow), 0),
+			locked: floorRow.unlock.text,
+			ok: false,
+		});
+	});
+
+	it("offers Buy floor once floor 1 is full and frames are in stock; buying adds an empty floor 2", () => {
+		const s = newGame(hour);
+		for (let i = 0; i < start; i++)
+			s.run.buildings.push(newBuilding("Crucible"));
+		s.run.stock[frames.resource] = frames.qty;
+		step(s, s.time + 1000);
+		const v = towerView(s);
+		expect(v.next).toMatchObject({ floor: 2, locked: null, ok: true });
+		expect(v.open).toBeNull();
+		expect(buyFloor(s)).toBe(true);
+		const after = towerView(s);
+		expect(after.floors.map((f) => f.floor)).toEqual([2, 1]);
+		expect(after.floors[0]).toMatchObject({
+			label: "Floor 2",
+			used: 0,
+			free: floorRow.provides,
+		});
+		expect(after.open).toBe(2);
+		expect(after.next).toMatchObject({
+			floor: 3,
+			costs: nextCost(buildingCost(floorRow), 1),
+			ok: false,
+		});
+		expect(shellView(s).space.floors).toBe(2);
+	});
+
+	it("labels a renamed floor, and restores the default name when cleared", () => {
+		const s = newGame(hour);
+		s.run.floors.push("");
+		renameFloor(s, 2, "Terrace");
+		expect(towerView(s).floors[0]).toMatchObject({
+			name: "Terrace",
+			label: "Floor 2 · Terrace",
+		});
+		renameFloor(s, 2, "x".repeat(40));
+		expect(towerView(s).floors[0].name).toHaveLength(24);
+		renameFloor(s, 2, "");
+		expect(towerView(s).floors[0]).toMatchObject({
+			name: "",
+			label: "Floor 2",
+		});
+	});
+
+	it("lists the fixture's chips, cells and space; free space equals empty cells", () => {
+		const s = fixture();
+		const v = towerView(s);
+		const use = floorUse(s);
+		expect(v.floors.map((f) => f.label)).toEqual([
+			"Floor 2 · Terrace",
+			"Floor 1",
+		]);
+		for (const f of v.floors) {
+			expect(f.used).toBe(use[f.floor - 1].used);
+			expect(f.free).toBe(f.total - f.used);
+			expect(f.cells.reduce((n, c) => n + c.space, 0)).toBe(f.used);
+			const onFloor = s.run.buildings.filter((b) => b.floor === f.floor);
+			expect(f.chips.reduce((n, c) => n + c.count, 0)).toBe(onFloor.length);
+		}
+		const two = v.floors[0];
+		expect(two.chips).toContainEqual({ type: "Garden bed", count: 1 });
+		const bed = two.cells.find((c) => c.type === "Garden bed");
+		expect(bed).toMatchObject({ space: 1, role: null, opensWith: "Gardens" });
+		expect(s.run.buildings[bed?.index ?? -1].type).toBe("Garden bed");
+		const one = v.floors[1];
+		expect(one.chips[0]).toEqual({
+			type: "Crucible",
+			count: s.run.buildings.filter(
+				(b) => b.floor === 1 && b.type === "Crucible",
+			).length,
+		});
+		const bench = one.cells.find((c) => c.type === "Runewright's Bench");
+		expect(bench).toMatchObject({
+			space: row("Runewright's Bench").space,
+			role: "Runeplates",
+		});
+		expect(
+			one.cells.find((c) => c.type === "Crucible" && c.role === "Idle"),
+		).toBeDefined();
+		expect(one.cells.find((c) => c.type === "Mana Jar")).toMatchObject({
+			role: null,
+			opensWith: null,
+		});
+		expect(v.open).toBe(v.floors.findLast((f) => f.free > 0)?.floor ?? null);
+	});
+
+	it("reads the state without changing it", () => {
+		const s = fixture();
+		const before = structuredClone(s);
+		towerView(s);
+		expect(s).toEqual(before);
 	});
 });

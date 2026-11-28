@@ -1,14 +1,184 @@
-// Buildings screen (GDD 4.3). M4 Task 10: Floor 0 · Orbit, with Mine by hand,
-// bulk drill building (3.2) and the per-ore drill steppers.
+// Buildings screen (GDD 4.3): the floor stack (next floor, built floors, one
+// expanded to its grid), then Floor 0 · Orbit, with Mine by hand, bulk drill
+// building (3.2) and the per-ore drill steppers.
 
+import { useState } from "react";
 import { buyBuilding } from "../core/cost.ts";
 import { mineByHand } from "../core/production.ts";
-import { stepDown, stepUp } from "../core/tower.ts";
+import { MAX_FLOOR_NAME } from "../core/state.ts";
+import { buyFloor, renameFloor, stepDown, stepUp } from "../core/tower.ts";
 import { STAR_DRILL, type TowerView } from "../core/view.ts";
 import { formatDuration, formatNumber, formatRate } from "./format.ts";
 import { useAct, useGame } from "./Shell.tsx";
 
 type Pair = TowerView["orbit"]["next"][number];
+type Floor = TowerView["floors"][number];
+
+const useCost = () => {
+	const format = useGame((s) => s.prefs.numberFormat);
+	const n = (x: number) => formatNumber(x, format);
+	return {
+		n,
+		cost: (costs: Pair[]) =>
+			costs.map((c) => `${n(c.qty)} ${c.resource}`).join(" + "),
+	};
+};
+
+const NextFloor = () => {
+	const next = useGame((s) => s.view.tower.next);
+	const act = useAct();
+	const { cost } = useCost();
+	if (!next) return null;
+	return (
+		<section className="floor floor-next" aria-labelledby="floor-next">
+			<div className="grow">
+				<h2 id="floor-next">
+					Floor {next.floor} · needs {cost(next.costs)}
+				</h2>
+				{next.locked && <small className="muted">Locked · {next.locked}</small>}
+			</div>
+			<button
+				type="button"
+				className="btn btn-gold"
+				disabled={!next.ok}
+				onClick={() => act(buyFloor)}
+			>
+				Buy floor
+			</button>
+		</section>
+	);
+};
+
+// Floor names are player input: React renders them as text, the input and
+// renameFloor bound them to MAX_FLOOR_NAME.
+const Rename = ({ floor }: { floor: Floor }) => {
+	const act = useAct();
+	const id = `floor-${floor.floor}-name`;
+	return (
+		<form
+			className="rename"
+			onSubmit={(e) => {
+				e.preventDefault();
+				e.currentTarget.querySelector("input")?.blur();
+			}}
+		>
+			<label htmlFor={id} className="muted">
+				Floor {floor.floor} name
+			</label>
+			<input
+				// Remounts on a saved rename so the field shows the stored name.
+				key={floor.name}
+				id={id}
+				defaultValue={floor.name}
+				maxLength={MAX_FLOOR_NAME}
+				placeholder={`Floor ${floor.floor}`}
+				autoComplete="off"
+				onBlur={(e) => {
+					const name = e.currentTarget.value.trim();
+					e.currentTarget.value = name;
+					act((s) => renameFloor(s, floor.floor, name));
+				}}
+			/>
+		</form>
+	);
+};
+
+const FloorRow = ({
+	floor: f,
+	open,
+	onToggle,
+}: {
+	floor: Floor;
+	open: boolean;
+	onToggle: () => void;
+}) => {
+	const { n } = useCost();
+	const grid = `floor-${f.floor}-grid`;
+	return (
+		<section className="card floor" aria-labelledby={`floor-${f.floor}`}>
+			<div className="floor-head">
+				<h2 id={`floor-${f.floor}`}>
+					<button
+						type="button"
+						className="floor-toggle"
+						aria-expanded={open}
+						aria-controls={grid}
+						onClick={onToggle}
+					>
+						<span aria-hidden="true">▸</span>
+						{f.label}
+					</button>
+				</h2>
+				<span className="muted">
+					{n(f.used)} / {n(f.total)} space
+					{open && ` · ${n(f.cells.length)} buildings`}
+				</span>
+				{f.free > 0 && <span className="pill">{n(f.free)} free</span>}
+			</div>
+			{!open && f.chips.length > 0 && (
+				<ul className="chips" aria-label={`Buildings on ${f.label}`}>
+					{f.chips.map((c) => (
+						<li key={c.type}>
+							{c.type} ×{n(c.count)}
+						</li>
+					))}
+				</ul>
+			)}
+			{open && (
+				<>
+					<Rename floor={f} />
+					{/* 4 columns, one cell per space: CSS grid packs them (GDD 4.1).
+					    Buttons open the build and edit panels (M4 Tasks 13, 14). */}
+					<div id={grid} className="floor-grid">
+						{f.cells.map((c) => {
+							const role =
+								c.role ?? (c.opensWith && `Opens with the ${c.opensWith}`);
+							return (
+								<button
+									key={c.index}
+									type="button"
+									className="cell"
+									style={{ gridColumn: `span ${c.space}` }}
+									aria-label={role ? `${c.type} · ${role}` : c.type}
+								>
+									<strong>{c.type}</strong>
+									{role && <small className="muted">{role}</small>}
+								</button>
+							);
+						})}
+						{Array.from({ length: f.free }, (_, i) => (
+							<button
+								// biome-ignore lint/suspicious/noArrayIndexKey: interchangeable empty cells
+								key={i}
+								type="button"
+								className="cell cell-free"
+								aria-label={`Build on ${f.label}`}
+							>
+								+
+							</button>
+						))}
+					</div>
+				</>
+			)}
+		</section>
+	);
+};
+
+// One floor open at a time; until the player picks, the view's default.
+const Floors = () => {
+	const floors = useGame((s) => s.view.tower.floors);
+	const fallback = useGame((s) => s.view.tower.open);
+	const [chosen, setChosen] = useState<number | null>();
+	const open = chosen === undefined ? fallback : chosen;
+	return floors.map((f) => (
+		<FloorRow
+			key={f.floor}
+			floor={f}
+			open={open === f.floor}
+			onToggle={() => setChosen(open === f.floor ? null : f.floor)}
+		/>
+	));
+};
 
 // Sheet names verbatim; the plural adds "s", as upgrade targets do.
 const drills = (n: string, count: number) =>
@@ -133,6 +303,8 @@ export const Buildings = () => (
 	<>
 		<h1>Buildings</h1>
 		<p>Pick a building to edit it, or an empty space to build</p>
+		<NextFloor />
+		<Floors />
 		<Orbit />
 	</>
 );

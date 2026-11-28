@@ -13,9 +13,9 @@ import {
 } from "./cost.ts";
 import { manaFlow } from "./mana.ts";
 import { cap } from "./production.ts";
-import { MAX_BUILDINGS, type State, TICK } from "./state.ts";
+import { MAX_BUILDINGS, MAX_FLOORS, type State, TICK } from "./state.ts";
 import { tick } from "./step.ts";
-import { floorUse } from "./tower.ts";
+import { FLOOR_ROW, floorUse, isInert, spaceOf } from "./tower.ts";
 
 export type Screen =
 	| "overview"
@@ -158,7 +158,77 @@ const madeNextTick = (state: State) => {
 	return out;
 };
 
-// Buildings screen view model (GDD 4.3). M4 Task 10: the Orbit.
+const floorRow = balance.buildings.find((b) => b.building === FLOOR_ROW);
+if (!floorRow) throw new Error(`Buildings: no ${FLOOR_ROW}`);
+const floorCost = buildingCost(floorRow);
+const modules = new Map(balance.buildings.map((b) => [b.building, b.module]));
+const withRecipes = new Set(balance.recipes.map((r) => r.building));
+
+// The stack above Orbit (GDD 4.1, 4.3): the next floor to buy, then the built
+// floors top to bottom, each with its chips and grid cells in save order.
+const floorsView = (state: State) => {
+	const run = state.run;
+	const count = run.floors.length;
+	const use = floorUse(state);
+	const floors = run.floors
+		.map((name, i) => {
+			const floor = i + 1;
+			const cells = run.buildings.flatMap((b, index) =>
+				b.floor === floor
+					? [
+							{
+								index,
+								type: b.type,
+								space: spaceOf(b.type),
+								// Recipe, "Idle", or null for buildings with no recipe.
+								role:
+									b.recipe ??
+									(withRecipes.has(b.type) && !isInert(b.type) ? "Idle" : null),
+								opensWith: isInert(b.type)
+									? (modules.get(b.type) ?? null)
+									: null,
+							},
+						]
+					: [],
+			);
+			const chips: { type: string; count: number }[] = [];
+			for (const c of cells) {
+				const chip = chips.find((x) => x.type === c.type);
+				if (chip) chip.count++;
+				else chips.push({ type: c.type, count: 1 });
+			}
+			const { used, total } = use[i];
+			return {
+				floor,
+				name,
+				label: name ? `Floor ${floor} · ${name}` : `Floor ${floor}`,
+				used,
+				total,
+				free: total - used,
+				chips,
+				cells,
+			};
+		})
+		.reverse();
+	const open = state.unlocked.includes(`buildings/${FLOOR_ROW}`);
+	const costs = nextCost(floorCost, count - 1);
+	return {
+		next:
+			count < MAX_FLOORS
+				? {
+						floor: count + 1,
+						costs,
+						locked: open ? null : floorRow.unlock.text,
+						ok: open && affordable(run.stock, costs),
+					}
+				: null,
+		floors,
+		// The floor expanded by default: the lowest with free space.
+		open: floors.findLast((f) => f.free > 0)?.floor ?? null,
+	};
+};
+
+// Buildings screen view model (GDD 4.3): the floor stack and the Orbit.
 export const towerView = (state: State) => {
 	const run = state.run;
 	const done = new Set(state.unlocked);
@@ -180,6 +250,7 @@ export const towerView = (state: State) => {
 		cap: cap(state, r),
 	});
 	return {
+		...floorsView(state),
 		orbit: {
 			count: owned,
 			locked: open ? null : drillRow.unlock.text,

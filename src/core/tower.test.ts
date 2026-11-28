@@ -422,7 +422,11 @@ describe("inert later-module buildings (gdd 4.2, user decision)", () => {
 			expect(withIt.run.stock[RICH_SOIL]).toBeUndefined();
 			expect(withIt.run.produced).toEqual(without.run.produced);
 			expect(apprentices(withIt)).toEqual(apprentices(without));
-			const view = (s: State) => ({ ...shellView(s), space: null });
+			// Floor space includes the floor stack's chips and cells.
+			const view = (s: State) => {
+				const v = shellView(s);
+				return { ...v, space: null, tower: { ...v.tower, floors: null } };
+			};
 			expect(view(withIt)).toEqual(view(without));
 		},
 	);

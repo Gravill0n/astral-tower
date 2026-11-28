@@ -224,6 +224,10 @@ a:hover {
 	color: var(--loss);
 }
 
+.gain {
+	color: var(--gain);
+}
+
 .sidebar {
 	flex: 0 0 220px;
 	display: flex;
@@ -307,7 +311,8 @@ a:hover {
 }
 
 /* Overview (GDD 12.3): main column plus a right panel, stacked on mobile. */
-.overview {
+.overview,
+.foundry-grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 320px;
 	align-items: start;
@@ -426,7 +431,8 @@ a:hover {
 
 /* Narrow desktops (sidebar shown): the right panel drops below the strip. */
 @media (max-width: 1099.98px) {
-	.overview {
+	.overview,
+	.foundry-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}
 }
@@ -1271,6 +1277,14 @@ fieldset.build {
 	padding: 8px 12px;
 }
 
+.recipe-head {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
 .recipe-line .floor-toggle {
 	padding: 0 4px;
 	min-width: 44px;
@@ -1286,6 +1300,67 @@ fieldset.build {
 	background: none;
 	color: var(--muted);
 	opacity: 0.7;
+}
+
+/* Bottleneck (GDD 5.3): a soft pulsing glow; the global reduced-motion rule
+   leaves the static outline. */
+.recipe.bottleneck {
+	border-color: var(--gold);
+	box-shadow:
+		0 0 0 1px var(--gold),
+		0 0 12px color-mix(in srgb, var(--gold) 45%, transparent);
+	animation: bottleneck-glow 2s ease-in-out infinite alternate;
+}
+
+@keyframes bottleneck-glow {
+	to {
+		box-shadow:
+			0 0 0 1px var(--gold),
+			0 0 20px color-mix(in srgb, var(--gold) 70%, transparent);
+	}
+}
+
+/* Ratios (GDD 5.3): the right panel on desktop, a sheet below 768px. */
+.foundry-title {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.ratios-open {
+	display: none;
+}
+
+.ratios {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 8px 0 0;
+	padding: 0;
+	list-style: none;
+	font-variant-numeric: tabular-nums;
+}
+
+.ratios li {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+}
+
+.ratios small {
+	min-width: 6em;
+	text-align: right;
+}
+
+@media (max-width: 767.98px) {
+	.ratios-open {
+		display: inline-flex;
+	}
+
+	.ratios-panel {
+		display: none;
+	}
 }
 
 .recipe-details {

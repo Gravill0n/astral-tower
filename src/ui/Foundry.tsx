@@ -3,7 +3,8 @@
 // with the formula, figures and ratio helper, and locked recipes.
 
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { EPSILON } from "../core/cost.ts";
 import type { FoundryView } from "../core/foundry.ts";
 import { stepDown, stepUp } from "../core/tower.ts";
 import { formatNumber, formatRate } from "./format.ts";
@@ -43,7 +44,7 @@ const Details = ({ row, id }: { row: Row; id: string }) => {
 			{row.output && (
 				<p>
 					<strong>{row.output.resource} net</strong>{" "}
-					<span className={row.output.net < 0 ? "loss" : "teal"}>
+					<span className={row.output.net < 0 ? "loss" : "gain"}>
 						{formatRate(row.output.net, format, "s")}
 					</span>{" "}
 					· {n(row.output.stock)} / {n(row.output.cap)} stored
@@ -64,10 +65,12 @@ const RecipeRow = ({
 	type,
 	row,
 	idle,
+	bottleneck,
 }: {
 	type: string;
 	row: Row;
 	idle: number;
+	bottleneck: boolean;
 }) => {
 	const [open, setOpen] = useState(false);
 	const act = useAct();
@@ -76,33 +79,38 @@ const RecipeRow = ({
 	const paused = row.count - row.running;
 	const id = `details-${row.recipe.replaceAll(/\W/g, "-")}`;
 	return (
-		<li className="recipe">
+		<li className={bottleneck ? "recipe bottleneck" : "recipe"}>
 			<div className="recipe-line">
-				<button
-					type="button"
-					className="floor-toggle"
-					aria-expanded={open}
-					aria-controls={id}
-					aria-label={`Details for ${row.recipe}`}
-					onClick={() => setOpen(!open)}
-				>
-					<span aria-hidden="true">▸</span>
-				</button>
-				<div className="grow">
-					<strong>
-						{row.recipe} ×{n(row.count)}
-					</strong>
-					<small className="muted">
-						{n(row.per.makes)}/s each · {n(row.per.mana)} mana each
-						{row.running > 0 && ` · ${pct} uptime`}
-						{row.running > 0 &&
-							row.uptime < 1 &&
-							row.limit &&
-							(row.limit === "cap"
-								? " · store full"
-								: ` · short of ${row.limit}`)}
-						{paused > 0 && ` · ${n(paused)} paused`}
-					</small>
+				{/* ▸ and the name never part; the stepper wraps below instead. */}
+				<div className="recipe-head">
+					<button
+						type="button"
+						className="floor-toggle"
+						aria-expanded={open}
+						aria-controls={id}
+						aria-label={`Details for ${row.recipe}`}
+						onClick={() => setOpen(!open)}
+					>
+						<span aria-hidden="true">▸</span>
+					</button>
+					<div className="grow">
+						<strong>
+							{row.recipe} ×{n(row.count)}
+							{/* GDD 5.3 glow: a word too, never the outline alone. */}
+							{bottleneck && <span className="sr-only"> · Bottleneck</span>}
+						</strong>
+						<small className="muted">
+							{n(row.per.makes)}/s each · {n(row.per.mana)} mana each
+							{row.running > 0 && ` · ${pct} uptime`}
+							{row.running > 0 &&
+								row.uptime < 1 &&
+								row.limit &&
+								(row.limit === "cap"
+									? " · store full"
+									: ` · short of ${row.limit}`)}
+							{paused > 0 && ` · ${n(paused)} paused`}
+						</small>
+					</div>
 				</div>
 				<div className="stepper">
 					<button
@@ -131,7 +139,13 @@ const RecipeRow = ({
 	);
 };
 
-const SectionCard = ({ s }: { s: Section }) => {
+const SectionCard = ({
+	s,
+	bottleneck,
+}: {
+	s: Section;
+	bottleneck: string | null;
+}) => {
 	const { n } = useN();
 	const floors = useGame((v) => v.view.tower.floors);
 	const downtime = useGame((v) => v.view.tower.downtime);
@@ -167,7 +181,13 @@ const SectionCard = ({ s }: { s: Section }) => {
 			</div>
 			<ul className="recipes" aria-label={`${s.type} recipes`}>
 				{s.rows.map((r) => (
-					<RecipeRow key={r.recipe} type={s.type} row={r} idle={s.idle} />
+					<RecipeRow
+						key={r.recipe}
+						type={s.type}
+						row={r}
+						idle={s.idle}
+						bottleneck={r.recipe === bottleneck}
+					/>
 				))}
 				{s.idle > 0 && (
 					<li className="recipe recipe-line">
@@ -196,15 +216,58 @@ const SectionCard = ({ s }: { s: Section }) => {
 	);
 };
 
+// Ratios (GDD 5.3): net per second with a sign, in --gain / --loss, and
+// stock / cap. Same snapshot as the rows, so steppers update it at once.
+const Ratios = () => {
+	const ratios = useGame((s) => s.view.foundry.ratios);
+	const { format, n } = useN();
+	return (
+		<ul className="ratios">
+			{ratios.map((r) => (
+				<li key={r.resource}>
+					<span className="grow">{r.resource}</span>
+					<strong
+						className={
+							r.net > EPSILON ? "gain" : r.net < -EPSILON ? "loss" : "muted"
+						}
+					>
+						{Math.abs(r.net) > EPSILON
+							? formatRate(r.net, format, "s")
+							: `${n(0)}/s`}
+					</strong>
+					<small className="muted">
+						{n(r.stock)} / {n(r.cap)}
+					</small>
+				</li>
+			))}
+		</ul>
+	);
+};
+
 export const Foundry = () => {
 	const sections = useGame((s) => s.view.foundry.sections);
+	const bottleneck = useGame((s) => s.view.foundry.bottleneck);
+	const sheet = useRef<HTMLDialogElement>(null);
+	const opener = useRef<HTMLButtonElement>(null);
 	const mana = useGame((s) => s.view.mana);
 	const crew = useGame((s) => s.view.apprentices);
 	const { n } = useN();
 	const short = crew.needed - crew.free;
 	return (
 		<>
-			<h1>Arcane Foundry</h1>
+			<div className="foundry-title">
+				<h1>Arcane Foundry</h1>
+				{/* Mobile only (CSS): the right panel becomes a bottom sheet. */}
+				<button
+					ref={opener}
+					type="button"
+					className="btn ratios-open"
+					aria-haspopup="dialog"
+					onClick={() => sheet.current?.showModal()}
+				>
+					Ratios
+				</button>
+			</div>
 			<p>
 				One section per building type; open a recipe to see its totals and
 				per-building numbers
@@ -219,11 +282,35 @@ export const Foundry = () => {
 					<strong className="loss">{n(short)} apprentices short</strong>
 				)}
 			</p>
-			<div className="foundry">
-				{sections.map((s) => (
-					<SectionCard key={s.type} s={s} />
-				))}
+			<div className="foundry-grid">
+				<div className="foundry">
+					{sections.map((s) => (
+						<SectionCard key={s.type} s={s} bottleneck={bottleneck} />
+					))}
+				</div>
+				<aside className="card panel ratios-panel" aria-labelledby="ratios">
+					<h2 id="ratios">Ratios</h2>
+					<p>Net per second; updates as you move recipes</p>
+					<Ratios />
+				</aside>
 			</div>
+			{/* Opened only by its button, never by a view publish. Outside the
+			    aside: a modal under a display:none parent would leave the page
+			    inert. A click on the dialog itself is a click on the backdrop. */}
+			{/* biome-ignore lint/a11y/useKeyWithClickEvents: Esc is native to <dialog> */}
+			<dialog
+				ref={sheet}
+				className="sheet"
+				aria-label="Ratios"
+				onClick={(e) => e.target === e.currentTarget && sheet.current?.close()}
+				onClose={() => opener.current?.focus()}
+			>
+				<div className="sheet-body">
+					<h2>Ratios</h2>
+					<p>Net per second; updates as you move recipes</p>
+					<Ratios />
+				</div>
+			</dialog>
 		</>
 	);
 };

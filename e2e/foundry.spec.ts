@@ -65,3 +65,61 @@ test("details, steppers and Build more on the Foundry", async ({ page }) => {
 	);
 	expect(overflow).toBe(false);
 });
+
+// Ratios (GDD 5.3): right panel at 1440px, a bottom sheet at 390px; nets move
+// with the steppers in the same render. Bottleneck glow, static under
+// reduced motion and labelled in words.
+test("ratios panel and bottleneck glow", async ({ page, isMobile }) => {
+	const save = JSON.stringify({
+		...fixture,
+		time: Math.floor(Date.now() / 1000) * 1000,
+		// No Ember ore: the Crucibles starve, so the Ember ore drills glow.
+		run: { ...fixture.run, stock: { ...fixture.run.stock, "Ember ore": 0 } },
+	});
+	await page.addInitScript((s) => {
+		if (!localStorage.getItem("astral-tower:save"))
+			localStorage.setItem("astral-tower:save", s);
+	}, save);
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.goto("/#/foundry");
+
+	const open = page.getByRole("button", { name: "Ratios" });
+	let ratios = page.getByRole("complementary", { name: "Ratios" });
+	if (isMobile) {
+		await expect(ratios).toBeHidden();
+		await open.click();
+		ratios = page.getByRole("dialog", { name: "Ratios" });
+	} else {
+		await expect(open).toBeHidden();
+	}
+	// Fewer drills, less ore, so less Emberbrass from the starved Crucibles.
+	const ember = ratios.getByRole("listitem").filter({ hasText: "Emberbrass" });
+	await expect(ember).toContainText(/\+[\d.]+\/s/);
+	const before = await ember.textContent();
+	if (isMobile) {
+		await page.keyboard.press("Escape");
+		await expect(ratios).toBeHidden();
+		await expect(open).toBeFocused();
+	}
+	await page
+		.getByRole("button", { name: "One fewer Star Drill on Mine Ember ore" })
+		.click();
+	if (isMobile) await open.click();
+	await expect(ember).not.toHaveText(before ?? "");
+
+	if (isMobile) await page.keyboard.press("Escape");
+	const glow = page.locator(".recipe.bottleneck");
+	await expect(glow).toHaveCount(1);
+	await expect(glow).toContainText("Mine Ember ore");
+	await expect(glow).toContainText("Bottleneck");
+	expect(await glow.evaluate((e) => getComputedStyle(e).animationName)).toBe(
+		"none",
+	);
+
+	// ▸ stays on the name's line, even on long rows at 390px.
+	const toggle = await glow
+		.getByRole("button", { name: "Details for Mine Ember ore" })
+		.boundingBox();
+	const name = await glow.getByText(/^Mine Ember ore ×/).boundingBox();
+	expect(Math.abs((toggle?.y ?? 0) - (name?.y ?? 99))).toBeLessThan(24);
+});

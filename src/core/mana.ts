@@ -3,6 +3,7 @@ import { balance } from "../data/index.ts";
 import { apprentices } from "./apprentices.ts";
 import type { Phase } from "./clock.ts";
 import { atLeast } from "./cost.ts";
+import { effectiveOverchannel } from "./overchannel.ts";
 import { runLines, upgradeBonus } from "./production.ts";
 import { type State, TICK } from "./state.ts";
 
@@ -52,7 +53,7 @@ export const manaFlowRun = (state: State, phase: Phase) => {
 	};
 	// Seam: hunger (M5).
 	const lines = runLines(scratch, dt, {
-		overchannel: run.overchannel,
+		overchannel: effectiveOverchannel(state),
 		mana: 1,
 		apprentice: apprentices(state).factor,
 		apprenticeSpeed: 1,

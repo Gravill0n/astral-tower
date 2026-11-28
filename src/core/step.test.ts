@@ -5,6 +5,7 @@ import { advanceRecruits, apprentices } from "./apprentices.ts";
 import { type Phase, phaseAt } from "./clock.ts";
 import { atLeast } from "./cost.ts";
 import { baseMana, chargeJars, MANA_JAR, manaFlow } from "./mana.ts";
+import { advanceSurge, effectiveOverchannel } from "./overchannel.ts";
 import {
 	MANA,
 	runLines,
@@ -202,7 +203,7 @@ const slowTick = (state: State, phase: Phase) => {
 	expect(grid.factor).toBe(1);
 	chargeJars(state, grid);
 	const lines = runLines(state, TICK_S, {
-		overchannel: run.overchannel,
+		overchannel: effectiveOverchannel(state),
 		mana: 1,
 		apprentice: apprentices(state).factor,
 		apprenticeSpeed: 1,
@@ -215,6 +216,7 @@ const slowTick = (state: State, phase: Phase) => {
 		b.pause = Math.max(0, b.pause - TICK_S);
 		b.spark = Math.max(0, b.spark - TICK_S);
 	}
+	advanceSurge(state, TICK_S, phase);
 	run.elapsed += TICK_S;
 	if (atLeast(run.elapsed, balance.globals["Clock cycle"].value * 60))
 		run.milestones.clockCycle = true;

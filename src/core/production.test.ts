@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
+import { MANA_JAR } from "./mana.ts";
 import {
 	bonusesFor,
 	cap,
@@ -235,8 +236,9 @@ describe("runLines (gdd 5.1, 3.1)", () => {
 		expect(s.run.stock[ore]).toBeCloseTo(mine.outQty);
 	});
 
-	it("runs from tick with overchannel from the run", () => {
+	it("runs from tick with overchannel from the run (needs a Mana Jar)", () => {
 		const s = withLines(mine, 1);
+		s.run.buildings.push(newBuilding(MANA_JAR));
 		s.run.overchannel = 2;
 		for (let t = 0; t < mine.time; t += TICK_S) tick(s, balance.clock[0]);
 		expect(s.run.stock[ore]).toBeCloseTo(2 * mine.outQty);

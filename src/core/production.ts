@@ -126,6 +126,17 @@ const count = (state: State, resource: string, qty: number) => {
 	state.run.produced[resource] = (state.run.produced[resource] ?? 0) + qty;
 };
 
+// A building runs when not Idle, not paused by downtime or a spark, and (for
+// Starlight Collectors) in a starlight phase.
+export const runs = (
+	b: Building,
+	starlight: boolean,
+): b is Building & { recipe: string } =>
+	b.recipe !== null &&
+	b.pause <= 0 &&
+	b.spark <= 0 &&
+	(starlight || b.type !== STARLIGHT_COLLECTOR);
+
 // Runs every non-Idle building not paused by downtime or a spark for dt s, recipes in Recipes-tab order, so a
 // line sees what earlier lines made this tick. Each line runs at the share its
 // inputs in stock and the room under its main output's cap allow. Lines with
@@ -137,8 +148,7 @@ export const runLines = (state: State, dt: number, f: Factors) => {
 	// One pass over buildings, grouped by recipe in instance order.
 	const byRecipe = new Map<string, Building[]>();
 	for (const b of state.run.buildings) {
-		if (b.recipe === null || b.pause > 0 || b.spark > 0) continue;
-		if (b.type === STARLIGHT_COLLECTOR && !f.starlight) continue;
+		if (!runs(b, f.starlight)) continue;
 		const list = byRecipe.get(b.recipe);
 		if (list) list.push(b);
 		else byRecipe.set(b.recipe, [b]);

@@ -53,7 +53,8 @@ const status = (
 			const f = floorUse(state)[u.floor - 1];
 			return f !== undefined && atLeast(f.used, f.total);
 		}
-		case "sparks": // M4 Overchannel
+		case "sparks":
+			return atLeast(run.sparks, u.count);
 		case "harvest": // M5 Garden
 		case "harvestUnder": // M5 Garden
 		case "ownShip": // M6 Guild

@@ -111,6 +111,22 @@ describe("isMet", () => {
 		expect(isMet({ ...u, floor: 2 }, state)).toBe(false);
 	});
 
+	it("sparks: counts this run's Overchannel sparks", () => {
+		const state = newGame(0);
+		const u: Unlock = { kind: "sparks", text: "", count: 10 };
+		state.run.sparks = 9;
+		expect(isMet(u, state)).toBe(false);
+		state.run.sparks = 10;
+		expect(isMet(u, state)).toBe(true);
+	});
+
+	it("10 sparks unlock Steady hands", () => {
+		const state = newGame(0);
+		state.run.sparks = 10;
+		updateUnlocks(state);
+		expect(state.unlocked).toContain("upgrades/Steady hands");
+	});
+
 	it("kinds from later milestones are false", () => {
 		const state = newGame(0);
 		expect(isMet({ kind: "contracts", text: "", count: 0 }, state)).toBe(false);

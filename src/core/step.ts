@@ -6,6 +6,7 @@ import { advanceRecruits, apprentices } from "./apprentices.ts";
 import { type Phase, phaseAt } from "./clock.ts";
 import { atLeast } from "./cost.ts";
 import { baseMana, chargeJars, manaFlowRun } from "./mana.ts";
+import { advanceSurge, effectiveOverchannel } from "./overchannel.ts";
 import { MANA, runLines } from "./production.ts";
 import { type State, TICK } from "./state.ts";
 import { updateUnlocks } from "./unlocks.ts";
@@ -36,7 +37,7 @@ export const tick = (state: State, phase: Phase): void => {
 	} else {
 		// Seam: hunger (M5).
 		lines = runLines(state, dt, {
-			overchannel: run.overchannel,
+			overchannel: effectiveOverchannel(state),
 			mana: grid.factor,
 			apprentice: apprentices(state).factor,
 			apprenticeSpeed: 1,
@@ -51,6 +52,8 @@ export const tick = (state: State, phase: Phase): void => {
 		b.pause = Math.max(0, b.pause - dt);
 		b.spark = Math.max(0, b.spark - dt);
 	}
+	// After the timers, so a spark pauses for exactly Spark pause ticks.
+	advanceSurge(state, dt, phase);
 	run.elapsed += dt;
 	if (atLeast(run.elapsed, cycleS)) run.milestones.clockCycle = true;
 	updateUnlocks(state);

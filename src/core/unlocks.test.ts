@@ -91,9 +91,29 @@ describe("isMet", () => {
 		).toBe(false);
 	});
 
+	it("floor: counts built floors", () => {
+		const state = newGame(0);
+		const u: Unlock = { kind: "floor", text: "", floor: 2 };
+		expect(isMet(u, state)).toBe(false);
+		state.run.floors.push("");
+		expect(isMet(u, state)).toBe(true);
+	});
+
+	it("floorFull: used space reaches that floor's total", () => {
+		const state = newGame(0);
+		const u: Unlock = { kind: "floorFull", text: "", floor: 1 };
+		const total = balance.globals["Starting floor space"].value;
+		for (let i = 1; i < total; i++)
+			state.run.buildings.push(newBuilding("Crucible"));
+		expect(isMet(u, state)).toBe(false);
+		state.run.buildings.push(newBuilding("Crucible"));
+		expect(isMet(u, state)).toBe(true);
+		expect(isMet({ ...u, floor: 2 }, state)).toBe(false);
+	});
+
 	it("kinds from later milestones are false", () => {
 		const state = newGame(0);
-		expect(isMet({ kind: "floor", text: "", floor: 0 }, state)).toBe(false);
+		expect(isMet({ kind: "contracts", text: "", count: 0 }, state)).toBe(false);
 	});
 });
 

@@ -1,7 +1,14 @@
 // Floors and placement (GDD 4.1). Floor 0 is Orbit: space-0 buildings only,
 // no space limit. Floors 1…n hold everything else.
 import { balance } from "../data/index.ts";
-import type { Building, State } from "./state.ts";
+import { affordable, buildingCost, nextCost, spend } from "./cost.ts";
+import {
+	type Building,
+	MAX_FLOOR_NAME,
+	MAX_FLOORS,
+	type State,
+} from "./state.ts";
+import { updateUnlocks } from "./unlocks.ts";
 
 // A sheet row for buying floors, not a placed building.
 export const FLOOR_ROW = "Tower floor";
@@ -61,4 +68,39 @@ export const placeFor = (
 		out.push(i + 1);
 	}
 	return out;
+};
+
+// Adds a floor for nextCost(Tower floor, floors − 1): floor 2 is the first
+// bought. False and state untouched when locked, unaffordable or at MAX_FLOORS.
+export const buyFloor = (state: State): boolean => {
+	const floors = state.run.floors;
+	if (
+		!state.unlocked.includes(`buildings/${FLOOR_ROW}`) ||
+		floors.length >= MAX_FLOORS
+	)
+		return false;
+	const costs = nextCost(buildingCost(floorRow), floors.length - 1);
+	if (!affordable(state.run.stock, costs)) return false;
+	spend(state.run.stock, costs);
+	floors.push("");
+	updateUnlocks(state);
+	return true;
+};
+
+// Names floor n ≥ 1 (user input): trimmed, at most MAX_FLOOR_NAME UTF-16 units
+// (the save schema's bound) without a split surrogate; "" = the default
+// "Floor N". False for Orbit or a floor not built.
+export const renameFloor = (
+	state: State,
+	floor: number,
+	name: string,
+): boolean => {
+	if (!Number.isInteger(floor) || floor < 1 || floor > state.run.floors.length)
+		return false;
+	state.run.floors[floor - 1] = name
+		.trim()
+		.slice(0, MAX_FLOOR_NAME)
+		.replace(/[\uD800-\uDBFF]$/, "")
+		.trimEnd();
+	return true;
 };

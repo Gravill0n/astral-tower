@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
+import { apprentices } from "./apprentices.ts";
 import { phaseAt } from "./clock.ts";
 import { buildingCost, bulkCost, buyBuilding, nextCost } from "./cost.ts";
 import { cap, mineByHand } from "./production.ts";
@@ -16,7 +17,14 @@ import {
 	stepDown,
 	stepUp,
 } from "./tower.ts";
-import { GATES, STAR_DRILL, shellView, towerView, upcoming } from "./view.ts";
+import {
+	GATES,
+	STAR_DRILL,
+	shellView,
+	type TowerView,
+	towerView,
+	upcoming,
+} from "./view.ts";
 
 const MIN = 60_000;
 const cycle = balance.globals["Clock cycle"].value * MIN;
@@ -403,6 +411,180 @@ describe("towerView floors (gdd 4.1, 4.3 stack, rows, grid)", () => {
 			opensWith: null,
 		});
 		expect(v.open).toBe(v.floors.findLast((f) => f.free > 0)?.floor ?? null);
+	});
+
+	it("reads the state without changing it", () => {
+		const s = fixture();
+		const before = structuredClone(s);
+		towerView(s);
+		expect(s).toEqual(before);
+	});
+});
+
+describe("towerView build panel (gdd 4.3, 3.2)", () => {
+	const fixture = () => {
+		const loaded = loadSave(
+			readFileSync(
+				new URL("./saves/v2-two-floors.json", import.meta.url),
+				"utf8",
+			),
+		);
+		if (!loaded.ok) throw new Error(loaded.error);
+		return loaded.state;
+	};
+	const onFloor = (v: TowerView, floor: number) => {
+		const f = v.floors.find((x) => x.floor === floor);
+		if (!f) throw new Error(`no floor ${floor}`);
+		return f;
+	};
+	const option = (v: TowerView, floor: number, type: string) => {
+		const o = onFloor(v, floor).build.find((x) => x.type === type);
+		if (!o) throw new Error(`no option ${type}`);
+		return o;
+	};
+	// Floor 1 with `free` space left, Crucibles and the Circle unlocked.
+	const leaving = (free: number) => {
+		const s = newGame(hour);
+		for (const k of [
+			"buildings/Crucible",
+			"recipes/Emberbrass",
+			"buildings/Enchanting Circle",
+			"recipes/Floor frame",
+		])
+			s.unlocked.push(k);
+		const start = g["Starting floor space"].value;
+		for (let i = 0; i < start - free; i++)
+			s.run.buildings.push(newBuilding("Crucible", "Emberbrass"));
+		return s;
+	};
+
+	it("lists every Buildings row but Tower floor and Star Drill, with space and next cost", () => {
+		const s = fixture();
+		const v = towerView(s);
+		const types = balance.buildings
+			.map((b) => b.building)
+			.filter((b) => b !== FLOOR_ROW && b !== STAR_DRILL);
+		for (const f of v.floors) {
+			expect(f.build.map((o) => o.type)).toEqual(types);
+			for (const o of f.build) {
+				const r = row(o.type);
+				const owned = s.run.buildings.filter((b) => b.type === o.type).length;
+				expect(o.space).toBe(r.space);
+				expect(o.next).toEqual(nextCost(buildingCost(r), owned));
+				expect(o.locked).toBe(
+					s.unlocked.includes(`buildings/${o.type}`) ? null : r.unlock.text,
+				);
+			}
+		}
+	});
+
+	it("greys a building that does not fit; a Crucible builds on that floor", () => {
+		const s = leaving(2);
+		const circle = option(towerView(s), 1, "Enchanting Circle");
+		expect(circle).toMatchObject({ fits: false, locked: null });
+		expect(circle.buy.every((b) => !b.ok)).toBe(true);
+		s.run.stock["Ember ore"] = 1e6;
+		const crucible = option(towerView(s), 1, "Crucible");
+		expect(crucible.fits).toBe(true);
+		expect(crucible.buy[0]).toMatchObject({ n: 1, ok: true });
+		const before = s.run.buildings.length;
+		expect(buyBuilding(s, "Crucible", 1, { floor: 1 })).toBe(true);
+		expect(s.run.buildings[before].floor).toBe(1);
+		expect(onFloor(towerView(s), 1).free).toBe(1);
+	});
+
+	it("×max is the smaller of what is affordable and what fits", () => {
+		const s = leaving(2);
+		const cost = buildingCost(row("Crucible"));
+		const owned = s.run.buildings.length;
+		s.run.stock["Ember ore"] = bulkCost(cost, owned, 5)[0].qty;
+		let max = option(towerView(s), 1, "Crucible").buy[2];
+		expect(max).toMatchObject({ n: 2, ok: true });
+		expect(max.costs).toEqual(bulkCost(cost, owned, 2));
+		expect(option(towerView(s), 1, "Crucible").buy[1].ok).toBe(false);
+		s.run.stock["Ember ore"] = bulkCost(cost, owned, 1)[0].qty;
+		max = option(towerView(s), 1, "Crucible").buy[2];
+		expect(max).toMatchObject({ n: 1, ok: true });
+		s.run.stock["Ember ore"] = 0;
+		max = option(towerView(s), 1, "Crucible").buy[2];
+		expect(max).toMatchObject({ n: 0, ok: false });
+	});
+
+	it("previews the per-building rates a real tick then shows", () => {
+		const s = leaving(24);
+		s.run.stock["Ember ore"] = 1e4;
+		const o = option(towerView(s), 1, "Crucible");
+		expect(o.purpose).toEqual({ kind: "makes", outputs: ["Emberbrass"] });
+		const r = o.recipes[0];
+		expect(r).toMatchObject({ recipe: "Emberbrass", locked: null });
+		expect(r.needs).toBe(row("Crucible").apprentices);
+		expect(buyBuilding(s, "Crucible", 1, { floor: 1, recipe: r.recipe })).toBe(
+			true,
+		);
+		const mana = shellView(s).mana;
+		expect(mana.drawn).toBeCloseTo(r.draws);
+		const before = s.run.produced.Emberbrass ?? 0;
+		step(s, s.time + 1000);
+		expect((s.run.produced.Emberbrass ?? 0) - before).toBeCloseTo(r.makes);
+	});
+
+	it("greys locked recipes with their condition", () => {
+		const bench = option(towerView(fixture()), 1, "Runewright's Bench");
+		const lenses = bench.recipes.find((r) => r.recipe === "Lenses");
+		const text = balance.recipes.find((r) => r.recipe === "Lenses")?.unlock
+			.text;
+		expect(lenses?.locked).toBe(text);
+		expect(bench.recipes[0]).toMatchObject({
+			recipe: "Runeplates",
+			locked: null,
+		});
+		expect(bench.purpose).toEqual({ kind: "makes", outputs: ["Runeplates"] });
+	});
+
+	it("counts a type's comes-with recipes as open before the first one", () => {
+		const s = newGame(hour);
+		s.unlocked.push("buildings/Attuner");
+		const attuner = option(towerView(s), 1, "Attuner");
+		const first = balance.recipes.find((r) => r.building === "Attuner");
+		expect(first?.unlock.kind).toBe("comesWith");
+		expect(attuner.recipes[0]).toMatchObject({
+			recipe: first?.recipe,
+			locked: null,
+		});
+		expect(attuner.purpose).toEqual({
+			kind: "makes",
+			outputs: [first?.output],
+		});
+	});
+
+	it("words quarters and jars by what they provide", () => {
+		const v = towerView(fixture());
+		expect(option(v, 1, "Apprentice quarters").purpose).toEqual({
+			kind: "room",
+			n: row("Apprentice quarters").provides,
+		});
+		expect(option(v, 1, "Mana Jar").purpose).toEqual({
+			kind: "stores",
+			n: row("Mana Jar").provides,
+		});
+	});
+
+	it("an inert Garden bed is buildable, with no recipes; building it changes no mana or apprentices", () => {
+		const s = fixture();
+		s.run.stock.Planter = 100;
+		const bed = option(towerView(s), 2, "Garden bed");
+		expect(bed).toMatchObject({
+			locked: null,
+			fits: true,
+			purpose: { kind: "opens", module: "Gardens" },
+			recipes: [],
+		});
+		expect(bed.buy[0].ok).toBe(true);
+		const mana = shellView(s).mana;
+		const crew = apprentices(s);
+		expect(buyBuilding(s, "Garden bed", 1, { floor: 2 })).toBe(true);
+		expect(shellView(s).mana).toEqual(mana);
+		expect(apprentices(s)).toEqual(crew);
 	});
 
 	it("reads the state without changing it", () => {

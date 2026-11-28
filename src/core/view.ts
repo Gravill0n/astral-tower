@@ -2,20 +2,32 @@
 // bar, sidebar and clock strip show. Pure: reads State and balance only, and
 // returns new objects, so the UI never holds the state the core mutates.
 import { balance } from "../data/index.ts";
-import { apprentices } from "./apprentices.ts";
+import {
+	APPRENTICE_QUARTERS,
+	apprentices,
+	PER_QUARTERS,
+} from "./apprentices.ts";
 import { type Phase, phaseAt } from "./clock.ts";
 import {
 	affordable,
 	buildingCost,
+	buildRoom,
 	bulkCost,
 	maxAffordable,
 	nextCost,
 } from "./cost.ts";
-import { manaFlow } from "./mana.ts";
-import { cap } from "./production.ts";
+import { JAR_CAPACITY, MANA_JAR, manaFlow } from "./mana.ts";
+import { effectiveOverchannel } from "./overchannel.ts";
+import {
+	bonusesFor,
+	cap,
+	lineRates,
+	multipliers,
+	upgradeBonus,
+} from "./production.ts";
 import { MAX_BUILDINGS, MAX_FLOORS, type State, TICK } from "./state.ts";
 import { tick } from "./step.ts";
-import { FLOOR_ROW, floorUse, isInert, spaceOf } from "./tower.ts";
+import { FLOOR_ROW, floorUse, isInert, newBuilding, spaceOf } from "./tower.ts";
 
 export type Screen =
 	| "overview"
@@ -228,6 +240,134 @@ const floorsView = (state: State) => {
 	};
 };
 
+// Build panel rows (GDD 4.3): every Buildings row but Tower floor and the
+// Orbit's drill, in sheet order.
+const catalog = balance.buildings
+	.filter((b) => b.building !== FLOOR_ROW && b.building !== STAR_DRILL)
+	.map((row) => ({
+		row,
+		cost: buildingCost(row),
+		recipes: isInert(row.building)
+			? []
+			: balance.recipes.filter((r) => r.building === row.building),
+	}));
+
+// Types the build panel offers, for validating `?build=` (GDD 5.3 Build more).
+export const BUILD_TYPES: ReadonlySet<string> = new Set(
+	catalog.map((c) => c.row.building),
+);
+
+type Purpose =
+	| { kind: "makes"; outputs: string[] }
+	| { kind: "room"; n: number } // more apprentices
+	| { kind: "stores"; n: number } // mana
+	| { kind: "opens"; module: string }
+	| null;
+
+// The floor-independent part of each option: lock, purpose, recipes with a
+// full-speed per-building preview (the rates lineRates gives a running one),
+// and how many stock and the building limits allow, up to what fits on the
+// floor with the most room (so the ×max count never loops to MAX_BUILDINGS).
+const buildCatalog = (state: State, maxFree: number) => {
+	const done = new Set(state.unlocked);
+	const run = state.run;
+	const factors = {
+		overchannel: effectiveOverchannel(state),
+		mana: 1,
+		apprentice: 1,
+		apprenticeSpeed: 1,
+		starlight: true,
+	};
+	return catalog.map(({ row, cost, recipes }) => {
+		const type = row.building;
+		const owned = run.buildings.filter((b) => b.type === type).length;
+		const open = done.has(`buildings/${type}`);
+		const options = recipes.map((r) => {
+			const m = multipliers(bonusesFor(state, newBuilding(type, r.recipe)));
+			const rates = lineRates(r, m, factors);
+			return {
+				recipe: r.recipe,
+				output: r.output,
+				// Open once unlocked, or when it comes with this type: building
+				// one unlocks it (buyBuilding picks recipes after owning).
+				locked:
+					done.has(`recipes/${r.recipe}`) ||
+					(r.unlock.kind === "comesWith" && r.unlock.building === type)
+						? null
+						: r.unlock.text,
+				makes: rates.cycles * rates.output,
+				draws: rates.mana,
+				needs: row.apprentices,
+			};
+		});
+		const purpose: Purpose = isInert(type)
+			? { kind: "opens", module: row.module }
+			: recipes.length > 0
+				? {
+						kind: "makes",
+						outputs: [
+							...new Set(options.filter((o) => !o.locked).map((o) => o.output)),
+						],
+					}
+				: type === APPRENTICE_QUARTERS
+					? {
+							kind: "room",
+							n:
+								(row.provides ?? 0) +
+								upgradeBonus(state, PER_QUARTERS, APPRENTICE_QUARTERS),
+						}
+					: type === MANA_JAR
+						? {
+								kind: "stores",
+								n:
+									(row.provides ?? 0) *
+									(1 + upgradeBonus(state, JAR_CAPACITY, MANA_JAR)),
+							}
+						: null;
+		return {
+			type,
+			space: row.space,
+			locked: open ? null : row.unlock.text,
+			purpose,
+			next: nextCost(cost, owned),
+			recipes: options,
+			cost,
+			owned,
+			afford: open
+				? maxAffordable(
+						cost,
+						owned,
+						run.stock,
+						Math.min(
+							buildRoom(state, type),
+							row.space === 0
+								? Number.POSITIVE_INFINITY
+								: Math.floor(maxFree / row.space),
+						),
+					)
+				: 0,
+		};
+	});
+};
+
+// One floor's options: fits, and ×1 / ×10 / ×max where ×max is the smaller of
+// what is affordable and what fits (GDD 3.2). ok mirrors buyBuilding.
+const buildOn = (options: ReturnType<typeof buildCatalog>, free: number) =>
+	options.map(({ cost, owned, afford, ...o }) => {
+		const fitN =
+			o.space === 0 ? Number.POSITIVE_INFINITY : Math.floor(free / o.space);
+		const buy = (n: number) => ({
+			n,
+			costs: bulkCost(cost, owned, n),
+			ok: n > 0 && n <= afford && n <= fitN,
+		});
+		return {
+			...o,
+			fits: fitN > 0,
+			buy: [...BULK.map(buy), buy(Math.min(afford, fitN))],
+		};
+	});
+
 // Buildings screen view model (GDD 4.3): the floor stack and the Orbit.
 export const towerView = (state: State) => {
 	const run = state.run;
@@ -249,8 +389,17 @@ export const towerView = (state: State) => {
 		stock: run.stock[r] ?? 0,
 		cap: cap(state, r),
 	});
+	const stack = floorsView(state);
+	const options = buildCatalog(
+		state,
+		Math.max(0, ...stack.floors.map((f) => f.free)),
+	);
 	return {
-		...floorsView(state),
+		...stack,
+		floors: stack.floors.map((f) => ({
+			...f,
+			build: buildOn(options, f.free),
+		})),
 		orbit: {
 			count: owned,
 			locked: open ? null : drillRow.unlock.text,

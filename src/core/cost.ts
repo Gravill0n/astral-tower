@@ -80,6 +80,14 @@ export const maxAffordable = (
 const DOCK = "Dock";
 const maxDocks = g["Max Docks"].value;
 
+// How many more `type` buildings the tower takes: MAX_BUILDINGS, and Max Docks.
+export const buildRoom = (state: State, type: string): number => {
+	const room = MAX_BUILDINGS - state.run.buildings.length;
+	if (type !== DOCK) return room;
+	const docks = state.run.buildings.filter((b) => b.type === DOCK).length;
+	return Math.min(room, maxDocks - docks);
+};
+
 const validCount = (n: number) => Number.isInteger(n) && n > 0;
 
 // All-or-nothing: false and state untouched when locked, unaffordable, past
@@ -99,13 +107,12 @@ export const buyBuilding = (
 		type === FLOOR_ROW ||
 		!validCount(n) ||
 		!state.unlocked.includes(`buildings/${type}`) ||
-		state.run.buildings.length + n > MAX_BUILDINGS
+		n > buildRoom(state, type)
 	)
 		return false;
 	const floors = placeFor(state, type, n, at.floor);
 	if (!floors) return false;
 	const owned = state.run.buildings.filter((b) => b.type === type).length;
-	if (type === DOCK && owned + n > maxDocks) return false;
 	const costs = bulkCost(buildingCost(row), owned, n);
 	if (!affordable(state.run.stock, costs)) return false;
 	spend(state.run.stock, costs);

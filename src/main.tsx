@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { BUILD_TYPES } from "./core/view.ts";
 import { startGame } from "./game.ts";
 import { Buildings } from "./ui/Buildings.tsx";
 import { Overview } from "./ui/Overview.tsx";
@@ -29,12 +30,25 @@ const rootRoute = createRootRoute({
 	),
 });
 
+// /buildings?build=<type> opens the build panel (GDD 5.3 "Build more ↗").
+// The URL is user input: anything but a buildable type is dropped. Shared by
+// every screen route (one shape keeps the mapped routes' types simple); only
+// Buildings reads it.
+// https://tanstack.com/router/latest/docs/framework/react/guide/search-params#validating-search-params
+const buildSearch = (search: Record<string, unknown>): { build?: string } =>
+	typeof search.build === "string" && BUILD_TYPES.has(search.build)
+		? { build: search.build }
+		: // Set, not omitted: a route's search is its parent's raw search with
+			// the validated keys spread over it (router-core buildMatches).
+			{ build: undefined };
+
 // One route per screen; each shows the placeholder until its milestone builds it.
 const routeTree = rootRoute.addChildren(
 	SCREENS.map((screen) =>
 		createRoute({
 			getParentRoute: () => rootRoute,
 			path: screen.path,
+			validateSearch: buildSearch,
 			component: () =>
 				screen.screen === "overview" ? (
 					<Overview />

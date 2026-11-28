@@ -1,18 +1,27 @@
 // Buildings screen (GDD 4.3): the floor stack (next floor, built floors, one
 // expanded to its grid), then Floor 0 · Orbit, with Mine by hand, bulk drill
-// building (3.2) and the per-ore drill steppers.
+// building (3.2) and the per-ore drill steppers; the build panel (4.3).
 
-import { useState } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { buyBuilding } from "../core/cost.ts";
 import { mineByHand } from "../core/production.ts";
 import { MAX_FLOOR_NAME } from "../core/state.ts";
 import { buyFloor, renameFloor, stepDown, stepUp } from "../core/tower.ts";
 import { STAR_DRILL, type TowerView } from "../core/view.ts";
 import { formatDuration, formatNumber, formatRate } from "./format.ts";
-import { useAct, useGame } from "./Shell.tsx";
+import { SCREENS, useAct, useGame } from "./Shell.tsx";
 
 type Pair = TowerView["orbit"]["next"][number];
 type Floor = TowerView["floors"][number];
+type Option = Floor["build"][number];
+// The build panel's floor, and the type to select (deep link).
+type Target = { floor: number; type?: string };
+
+// A sheet module ("Gardens") by its screen title ("Starlight Gardens").
+const title = (module: string) =>
+	SCREENS.find((s) => s.label === module)?.title ?? module;
+const opensWith = (module: string) => `Opens with the ${title(module)}`;
 
 const useCost = () => {
 	const format = useGame((s) => s.prefs.numberFormat);
@@ -87,10 +96,12 @@ const FloorRow = ({
 	floor: f,
 	open,
 	onToggle,
+	onBuild,
 }: {
 	floor: Floor;
 	open: boolean;
 	onToggle: () => void;
+	onBuild: (t: Target) => void;
 }) => {
 	const { n } = useCost();
 	const grid = `floor-${f.floor}-grid`;
@@ -131,8 +142,7 @@ const FloorRow = ({
 					    Buttons open the build and edit panels (M4 Tasks 13, 14). */}
 					<div id={grid} className="floor-grid">
 						{f.cells.map((c) => {
-							const role =
-								c.role ?? (c.opensWith && `Opens with the ${c.opensWith}`);
+							const role = c.role ?? (c.opensWith && opensWith(c.opensWith));
 							return (
 								<button
 									key={c.index}
@@ -153,6 +163,7 @@ const FloorRow = ({
 								type="button"
 								className="cell cell-free"
 								aria-label={`Build on ${f.label}`}
+								onClick={() => onBuild({ floor: f.floor })}
 							>
 								+
 							</button>
@@ -165,7 +176,7 @@ const FloorRow = ({
 };
 
 // One floor open at a time; until the player picks, the view's default.
-const Floors = () => {
+const Floors = ({ onBuild }: { onBuild: (t: Target) => void }) => {
 	const floors = useGame((s) => s.view.tower.floors);
 	const fallback = useGame((s) => s.view.tower.open);
 	const [chosen, setChosen] = useState<number | null>();
@@ -176,8 +187,195 @@ const Floors = () => {
 			floor={f}
 			open={open === f.floor}
 			onToggle={() => setChosen(open === f.floor ? null : f.floor)}
+			onBuild={onBuild}
 		/>
 	));
+};
+
+const purposeText = (p: Option["purpose"], n: (x: number) => string) =>
+	!p
+		? null
+		: p.kind === "makes"
+			? p.outputs.join(", ")
+			: p.kind === "room"
+				? `Room for ${n(p.n)} more apprentices`
+				: p.kind === "stores"
+					? `Stores ${n(p.n)} mana`
+					: opensWith(p.module);
+
+// The panel's content, mounted on each open so the picks start fresh: every
+// option greyed with its reasons when locked or not fitting (GDD 3.2), the
+// recipe picker and preview, then Build ×1 / ×10 / ×max.
+const BuildForm = ({
+	floor: f,
+	initial,
+	onDone,
+}: {
+	floor: Floor;
+	initial?: string;
+	onDone: () => void;
+}) => {
+	const act = useAct();
+	const { n, cost } = useCost();
+	const [type, setType] = useState(
+		initial ?? f.build.find((o) => !o.locked && o.fits)?.type,
+	);
+	const [recipe, setRecipe] = useState<string>();
+	const o = f.build.find((x) => x.type === type);
+	const open = o?.recipes.filter((r) => !r.locked) ?? [];
+	const r = open.find((x) => x.recipe === recipe) ?? open[0];
+	const max = (o?.buy.length ?? 0) - 1;
+	return (
+		<>
+			<p className="muted">
+				{n(f.free)} space free · costs rise with each one you own
+			</p>
+			<fieldset className="options">
+				<legend className="sr-only">Building</legend>
+				{f.build.map((x) => {
+					const id = `build-${x.type.replace(/\W/g, "-")}`;
+					const reasons = [
+						x.locked && `Locked · ${x.locked}`,
+						!x.fits && `Needs ${n(x.space)} space · ${n(f.free)} free`,
+					].filter(Boolean);
+					return (
+						<label key={x.type} className="option">
+							<input
+								type="radio"
+								className="option-radio"
+								name="build-type"
+								value={x.type}
+								checked={x.type === type}
+								disabled={reasons.length > 0}
+								aria-label={x.type}
+								aria-describedby={id}
+								onChange={() => {
+									setType(x.type);
+									setRecipe(undefined);
+								}}
+							/>
+							<span className="grow" id={id}>
+								<span className="option-head">
+									<strong>{x.type}</strong>
+									<span className="muted">{n(x.space)} space</span>
+								</span>
+								<small className="muted">
+									{[purposeText(x.purpose, n), cost(x.next)]
+										.filter(Boolean)
+										.join(" · ")}
+								</small>
+								{reasons.length > 0 && (
+									<small className="coral">{reasons.join(" · ")}</small>
+								)}
+							</span>
+						</label>
+					);
+				})}
+			</fieldset>
+			{o && (
+				<div className="build-new">
+					{o.recipes.length > 0 && (
+						<label className="recipe-pick">
+							<span className="muted">Recipe</span>
+							<select
+								value={r?.recipe ?? ""}
+								onChange={(e) => setRecipe(e.currentTarget.value)}
+							>
+								{o.recipes.map((x) => (
+									<option key={x.recipe} value={x.recipe} disabled={!!x.locked}>
+										{x.locked ? `${x.recipe} · ${x.locked}` : x.recipe}
+									</option>
+								))}
+							</select>
+						</label>
+					)}
+					<p aria-live="polite">
+						New {o.type}{" "}
+						{o.purpose?.kind === "opens"
+							? `takes ${n(o.space)} space · works once the ${title(o.purpose.module)} open`
+							: r
+								? `makes ${n(r.makes)} ${r.output}/s, draws ${n(r.draws)} mana/s and needs ${n(r.needs)} apprentice${r.needs === 1 ? "" : "s"}`
+								: (purposeText(o.purpose, n)?.toLowerCase() ?? "")}
+					</p>
+					<div className="build-buttons">
+						{o.buy.map((b, i) => {
+							const label = i === max ? `×max (${n(b.n)})` : `×${n(b.n)}`;
+							return (
+								<button
+									// biome-ignore lint/suspicious/noArrayIndexKey: fixed ×1, ×10, ×max slots
+									key={i}
+									type="button"
+									className={i === 0 ? "btn btn-gold" : "btn"}
+									aria-label={`Build ${o.type} ${label}`}
+									disabled={!b.ok}
+									onClick={() => {
+										act((s) =>
+											buyBuilding(s, o.type, b.n, {
+												floor: f.floor,
+												recipe: r?.recipe,
+											}),
+										);
+										onDone();
+									}}
+								>
+									Build {label}
+									{b.n > 0 && <small>{cost(b.costs)}</small>}
+								</button>
+							);
+						})}
+					</div>
+				</div>
+			)}
+		</>
+	);
+};
+
+// One native modal: a right drawer from 768px, the bottom sheet below (CSS).
+// Esc closes it natively, as does a click on the backdrop; focus goes back to
+// what opened it.
+const BuildPanel = ({
+	target,
+	onClose,
+}: {
+	target: Target | null;
+	onClose: () => void;
+}) => {
+	const ref = useRef<HTMLDialogElement>(null);
+	const floors = useGame((s) => s.view.tower.floors);
+	const f = target && floors.find((x) => x.floor === target.floor);
+	// Opens on a new target only: the view republishes every tick (and on each
+	// act), so keying on the floor object would reopen a panel just closed.
+	useEffect(() => {
+		if (target && !ref.current?.open) ref.current?.showModal();
+	}, [target]);
+	const close = () => ref.current?.close();
+	return (
+		// biome-ignore lint/a11y/useKeyWithClickEvents: Esc is native to <dialog>
+		<dialog
+			ref={ref}
+			className="sheet drawer"
+			aria-labelledby="build-title"
+			onClick={(e) => e.target === e.currentTarget && close()}
+			onClose={onClose}
+		>
+			{f && (
+				<div className="sheet-body">
+					<div className="drawer-head">
+						<h2 id="build-title">Build on {f.label}</h2>
+						<button
+							type="button"
+							className="btn"
+							aria-label="Close"
+							onClick={close}
+						>
+							×
+						</button>
+					</div>
+					<BuildForm floor={f} initial={target?.type} onDone={close} />
+				</div>
+			)}
+		</dialog>
+	);
 };
 
 // Sheet names verbatim; the plural adds "s", as upgrade targets do.
@@ -299,12 +497,55 @@ const Orbit = () => {
 	);
 };
 
-export const Buildings = () => (
-	<>
-		<h1>Buildings</h1>
-		<p>Pick a building to edit it, or an empty space to build</p>
-		<NextFloor />
-		<Floors />
-		<Orbit />
-	</>
-);
+export const Buildings = () => {
+	const [target, setTarget] = useState<Target | null>(null);
+	const opener = useRef<HTMLElement | null>(null);
+	const open = (t: Target) => {
+		opener.current =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
+		setTarget(t);
+	};
+	// ?build=<type> (validated in main.tsx): the lowest floor it fits on, else
+	// floor 1, with it selected; the param is then dropped so a later link
+	// opens the panel again.
+	const { build } = useSearch({ strict: false });
+	const navigate = useNavigate();
+	const floors = useGame((s) => s.view.tower.floors);
+	useEffect(() => {
+		if (!build) return;
+		opener.current = null;
+		const fits = floors.findLast(
+			(f) => f.build.find((o) => o.type === build)?.fits,
+		);
+		setTarget({
+			floor: (fits ?? floors[floors.length - 1]).floor,
+			type: build,
+		});
+		navigate({ to: ".", search: {}, replace: true });
+	}, [build, floors, navigate]);
+	return (
+		<>
+			<h1>Buildings</h1>
+			<p>Pick a building to edit it, or an empty space to build</p>
+			<NextFloor />
+			<Floors onBuild={open} />
+			<Orbit />
+			<BuildPanel
+				target={target}
+				onClose={() => {
+					// The opening cell may be gone (built over, or a deep link):
+					// then the floor's heading button takes focus.
+					const back = opener.current?.isConnected
+						? opener.current
+						: document.querySelector<HTMLElement>(
+								`#floor-${target?.floor} button`,
+							);
+					setTarget(null);
+					back?.focus();
+				}}
+			/>
+		</>
+	);
+};

@@ -1005,3 +1005,152 @@ fieldset.build {
 	outline: 2px solid var(--gold-hi);
 	outline-offset: 2px;
 }
+
+/* Build panel (GDD 4.3): the M3 bottom sheet below 768px, a right drawer from
+   768px. Reduced motion drops the slide (global rule above). */
+.drawer .sheet-body {
+	gap: 12px;
+}
+
+.drawer-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.drawer-head h2 {
+	margin: 0;
+	font-size: 20px;
+	overflow-wrap: anywhere;
+}
+
+.drawer p {
+	margin: 0;
+}
+
+.drawer {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+@media (max-width: 767.98px) {
+	.drawer {
+		max-height: 85dvh;
+	}
+}
+
+@media (min-width: 768px) {
+	.drawer {
+		width: min(440px, 100vw);
+		height: 100dvh;
+		max-height: 100dvh;
+		margin: 0 0 0 auto;
+		border-top: 0;
+		border-left: 1px solid var(--line);
+		border-radius: 18px 0 0 18px;
+	}
+
+	.drawer[open] {
+		animation-name: drawer-in;
+	}
+
+	.drawer .sheet-body {
+		min-height: 100%;
+		box-sizing: border-box;
+	}
+}
+
+@keyframes drawer-in {
+	from {
+		transform: translateX(100%);
+	}
+}
+
+.options {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-inline-size: 0;
+}
+
+.option {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 10px 12px;
+	border-radius: 14px;
+	border: 1px solid var(--line);
+	background: var(--panel2);
+	cursor: pointer;
+}
+
+.option:has(input:checked) {
+	border-color: var(--gold);
+}
+
+.option:has(input:disabled) {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+.option-radio {
+	margin: 4px 0 0;
+	accent-color: var(--gold);
+}
+
+.option:has(input:focus-visible) {
+	outline: 2px solid var(--gold-hi);
+	outline-offset: 2px;
+}
+
+.option-head {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 4px 12px;
+}
+
+.option small {
+	overflow-wrap: anywhere;
+}
+
+.build-new {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding-top: 12px;
+	border-top: 1px solid var(--line);
+}
+
+.recipe-pick {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 13px;
+}
+
+.recipe-pick select {
+	min-height: 44px;
+	padding: 0 12px;
+	border-radius: 12px;
+	border: 1px solid var(--line);
+	background: var(--panel2);
+	color: var(--text);
+	font: inherit;
+	font-size: 15px;
+}
+
+.recipe-pick select:focus-visible {
+	outline: 2px solid var(--gold-hi);
+	outline-offset: 2px;
+}
+
+.build-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}

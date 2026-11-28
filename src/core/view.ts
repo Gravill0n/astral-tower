@@ -4,8 +4,17 @@
 import { balance } from "../data/index.ts";
 import { apprentices } from "./apprentices.ts";
 import { type Phase, phaseAt } from "./clock.ts";
+import {
+	affordable,
+	buildingCost,
+	bulkCost,
+	maxAffordable,
+	nextCost,
+} from "./cost.ts";
 import { manaFlow } from "./mana.ts";
-import type { State } from "./state.ts";
+import { cap } from "./production.ts";
+import { MAX_BUILDINGS, type State, TICK } from "./state.ts";
+import { tick } from "./step.ts";
 import { floorUse } from "./tower.ts";
 
 export type Screen =
@@ -107,6 +116,7 @@ export const shellView = (state: State) => {
 			inS: (u.at - state.time) / 1000,
 		})),
 		nav: nav(state),
+		tower: towerView(state),
 	};
 };
 
@@ -126,3 +136,78 @@ export const upcoming = (
 	}
 	return out;
 };
+
+// Floor 0 · Orbit's building (GDD 4.1). Named in code; a test asserts it exists.
+export const STAR_DRILL = "Star Drill";
+const drillRow = balance.buildings.find((b) => b.building === STAR_DRILL);
+if (!drillRow) throw new Error(`Buildings: no ${STAR_DRILL}`);
+const drillCost = buildingCost(drillRow);
+const drillRecipes = balance.recipes.filter((r) => r.building === STAR_DRILL);
+const BULK = [1, 10]; // GDD 3.2 ×1 and ×10; ×max follows
+const hand = balance.globals["Hand mining"];
+const handUnit = hand.unit ?? "";
+
+// Units each resource gains from buildings in the next tick, from a real tick
+// on a copy, so shortages, pauses and caps match what the tower will do.
+const madeNextTick = (state: State) => {
+	const copy = structuredClone(state);
+	tick(copy, phaseAt(copy.time));
+	const out: Record<string, number> = {};
+	for (const [k, v] of Object.entries(copy.run.produced))
+		out[k] = (v - (state.run.produced[k] ?? 0)) / (TICK / 1000);
+	return out;
+};
+
+// Buildings screen view model (GDD 4.3). M4 Task 10: the Orbit.
+export const towerView = (state: State) => {
+	const run = state.run;
+	const done = new Set(state.unlocked);
+	const drills = run.buildings.filter((b) => b.type === STAR_DRILL);
+	const owned = drills.length;
+	const room = MAX_BUILDINGS - run.buildings.length;
+	const open = done.has(`buildings/${STAR_DRILL}`);
+	const buy = (n: number) => {
+		const costs = bulkCost(drillCost, owned, n);
+		return {
+			n,
+			costs,
+			ok: open && n > 0 && n <= room && affordable(run.stock, costs),
+		};
+	};
+	const made = madeNextTick(state);
+	const stockOf = (r: string) => ({
+		stock: run.stock[r] ?? 0,
+		cap: cap(state, r),
+	});
+	return {
+		orbit: {
+			count: owned,
+			locked: open ? null : drillRow.unlock.text,
+			next: nextCost(drillCost, owned),
+			// The last entry is ×max: as many as stock allows (GDD 3.2).
+			buy: [
+				...BULK.map(buy),
+				buy(open ? maxAffordable(drillCost, owned, run.stock, room) : 0),
+			],
+			hand: { qty: hand.value, unit: handUnit, ...stockOf(handUnit) },
+			rows: drillRecipes
+				.filter((r) => done.has(`recipes/${r.recipe}`))
+				.map((r) => {
+					const on = drills.filter((b) => b.recipe === r.recipe);
+					const paused = on.filter((b) => b.pause > 0);
+					return {
+						recipe: r.recipe,
+						ore: r.output,
+						drills: on.length,
+						paused: paused.length,
+						pauseS: Math.max(0, ...paused.map((b) => b.pause)),
+						rate: made[r.output] ?? 0,
+						...stockOf(r.output),
+					};
+				}),
+			idle: drills.filter((b) => b.recipe === null).length,
+		},
+	};
+};
+
+export type TowerView = ReturnType<typeof towerView>;

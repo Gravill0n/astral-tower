@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
 import { phaseAt } from "./clock.ts";
+import { buildingCost, bulkCost, buyBuilding, nextCost } from "./cost.ts";
+import { cap, mineByHand } from "./production.ts";
 import { newGame } from "./state.ts";
-import { floorUse, newBuilding } from "./tower.ts";
-import { GATES, shellView, upcoming } from "./view.ts";
+import { floorUse, newBuilding, stepDown, stepUp } from "./tower.ts";
+import { GATES, STAR_DRILL, shellView, towerView, upcoming } from "./view.ts";
 
 const MIN = 60_000;
 const cycle = balance.globals["Clock cycle"].value * MIN;
@@ -168,5 +170,105 @@ describe("upcoming (gdd 12.3 Coming up)", () => {
 			})),
 		);
 		expect(v.comingUp[0].inS).toBe(v.clock.leftS);
+	});
+});
+
+describe("towerView Orbit (gdd 4.1, 4.3 Floor 0 · Orbit)", () => {
+	const drill = row(STAR_DRILL);
+	const hand = g["Hand mining"];
+	const mine = balance.recipes.filter((r) => r.building === STAR_DRILL)[0];
+	const minedBy = (n: number) => {
+		const s = newGame(hour);
+		for (let i = 0; i < n; i++) mineByHand(s);
+		return s;
+	};
+
+	it("names an Orbit drill that exists in the Buildings tab", () => {
+		expect(drill.space).toBe(0);
+	});
+
+	it("shows a new game: no drills, Mine by hand, the locked drill", () => {
+		const { orbit } = towerView(newGame(hour));
+		expect(orbit.count).toBe(0);
+		expect(orbit.locked).toBe(drill.unlock.text);
+		expect(orbit.locked).toBe("Mine 10 Ember ore by hand");
+		expect(orbit.next).toEqual(nextCost(buildingCost(drill), 0));
+		expect(orbit.buy.map((b) => [b.n, b.ok])).toEqual([
+			[1, false],
+			[10, false],
+			[0, false],
+		]);
+		expect(orbit.hand).toEqual({
+			qty: hand.value,
+			unit: hand.unit,
+			stock: 0,
+			cap: cap(newGame(hour), hand.unit ?? ""),
+		});
+		expect(orbit.rows).toEqual([]);
+		expect(orbit.idle).toBe(0);
+	});
+
+	it("unlocks and affords the first drill after enough hand mining", () => {
+		const s = minedBy(10);
+		const { orbit } = towerView(s);
+		expect(orbit.hand.stock).toBe(10 * hand.value);
+		expect(orbit.locked).toBeNull();
+		expect(orbit.buy[0]).toMatchObject({ n: 1, ok: true });
+		expect(orbit.buy[2].n).toBe(1);
+	});
+
+	it("puts a new drill on the first ore, mining at its recipe rate", () => {
+		const s = minedBy(10);
+		buyBuilding(s, STAR_DRILL, 1);
+		const { orbit } = towerView(s);
+		expect(orbit.count).toBe(1);
+		expect(orbit.hand.stock).toBe(10 * hand.value - drill.costs[0].qty);
+		expect(orbit.rows[0]).toMatchObject({
+			recipe: mine.recipe,
+			ore: mine.output,
+			drills: 1,
+			paused: 0,
+		});
+		expect(orbit.rows[0].rate).toBeCloseTo(mine.outQty / mine.time);
+		expect(orbit.next).toEqual(nextCost(buildingCost(drill), 1));
+	});
+
+	it("steps a drill to Idle at once and back with the switch pause", () => {
+		const s = minedBy(10);
+		buyBuilding(s, STAR_DRILL, 1);
+		stepDown(s, mine.recipe);
+		let { orbit } = towerView(s);
+		expect(orbit.rows[0]).toMatchObject({ drills: 0, paused: 0, rate: 0 });
+		expect(orbit.idle).toBe(1);
+		stepUp(s, STAR_DRILL, mine.recipe);
+		({ orbit } = towerView(s));
+		expect(orbit.idle).toBe(0);
+		expect(orbit.rows[0]).toMatchObject({
+			drills: 1,
+			paused: 1,
+			pauseS: g["Switch or move downtime"].value,
+			rate: 0,
+		});
+	});
+
+	it("×max shows the count buyBuilding then buys exactly", () => {
+		const s = newGame(hour);
+		s.unlocked.push(`buildings/${STAR_DRILL}`);
+		s.run.stock[drill.costs[0].resource] = 400;
+		const max = towerView(s).orbit.buy[2];
+		expect(max.n).toBeGreaterThan(1);
+		expect(max.costs).toEqual(bulkCost(buildingCost(drill), 0, max.n));
+		expect(buyBuilding(s, STAR_DRILL, max.n)).toBe(true);
+		expect(towerView(s).orbit.count).toBe(max.n);
+		expect(towerView(s).orbit.buy[2]).toMatchObject({ n: 0, ok: false });
+	});
+
+	it("reads the state without changing it, and rides in shellView", () => {
+		const s = minedBy(10);
+		buyBuilding(s, STAR_DRILL, 1);
+		const before = structuredClone(s);
+		const v = towerView(s);
+		expect(s).toEqual(before);
+		expect(shellView(s).tower).toEqual(v);
 	});
 });

@@ -183,23 +183,34 @@ export const moveBuilding = (
 };
 
 // Buys one `type` building with `recipe` (Idle stays Idle) on `floor` at the
-// normal cost; all-or-nothing like buyBuilding. Undo after Remove (GDD 12.5)
-// rebuilds the removed one this way, at the price Remove refunded.
+// normal cost, with the given downtime and spark left (default none);
+// all-or-nothing like buyBuilding. Undo after Remove (GDD 12.5) rebuilds the
+// removed one this way, at the price Remove refunded, timers and all.
 export const restoreBuilding = (
 	state: State,
-	{ type, recipe, floor }: Pick<Building, "type" | "recipe" | "floor">,
+	{
+		type,
+		recipe,
+		floor,
+		pause = 0,
+		spark = 0,
+	}: Pick<Building, "type" | "recipe" | "floor"> &
+		Partial<Pick<Building, "pause" | "spark">>,
 ): boolean => {
 	if (!buyBuilding(state, type, 1, { floor, recipe: recipe ?? undefined }))
 		return false;
-	if (recipe === null)
-		state.run.buildings[state.run.buildings.length - 1].recipe = null;
+	const b = state.run.buildings[state.run.buildings.length - 1];
+	if (recipe === null) b.recipe = null;
+	b.pause = pause;
+	b.spark = spark;
 	return true;
 };
 
-// Buys one more of building `index`'s type, recipe and floor (GDD 4.3).
+// Buys one more of building `index`'s type, recipe and floor (GDD 4.3), with
+// no downtime or spark.
 export const duplicateBuilding = (state: State, index: number): boolean => {
 	const b = state.run.buildings[index];
-	return !!b && restoreBuilding(state, b);
+	return !!b && restoreBuilding(state, { ...b, pause: 0, spark: 0 });
 };
 
 // Removes building `index` and refunds the price to rebuild it,

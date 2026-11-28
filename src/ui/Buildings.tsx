@@ -31,10 +31,12 @@ type Cell = Floor["cells"][number];
 // The build panel's floor and the type to select (deep link), or the edit
 // panel's building (index) and the floor it was opened on.
 type Target = { floor: number; type?: string; index?: number };
-// What Remove took, for Undo (GDD 12.5).
+// What Remove took, for Undo (GDD 12.5), timers included.
 type Removed = Pick<Cell, "type" | "recipe" | "refund"> & {
 	floor: number;
 	label: string;
+	pause?: number;
+	spark?: number;
 };
 const UNDO_MS = 10_000; // GDD 12.5: Undo for 10 s
 
@@ -833,11 +835,14 @@ export const Buildings = () => {
 					const index = target?.index;
 					if (index === undefined) return;
 					let ok = false;
+					let timers = {};
 					act((s) => {
+						const b = s.run.buildings[index];
+						if (b) timers = { pause: b.pause, spark: b.spark };
 						ok = removeBuilding(s, index);
 					});
 					// A new object per removal restarts the Undo timer.
-					if (ok) setRemoved(r);
+					if (ok) setRemoved({ ...r, ...timers });
 				}}
 				onClose={() => {
 					// The opening cell may be gone (built over, or a deep link):

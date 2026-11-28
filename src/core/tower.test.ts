@@ -27,6 +27,7 @@ import {
 	newBuilding,
 	removeBuilding,
 	renameFloor,
+	restoreBuilding,
 	setRecipe,
 	spaceOf,
 	stepDown,
@@ -299,6 +300,14 @@ describe("duplicateBuilding (gdd 4.3)", () => {
 		expect(s.run.stock[c.resource]).toBe(0);
 	});
 
+	it("starts with no downtime or spark, whatever the original has", () => {
+		const s = crucibles(1);
+		Object.assign(s.run.buildings[0], { pause: 5, spark: 3 });
+		s.run.stock[crucibleRow.costs[0].resource] = 1e9;
+		expect(duplicateBuilding(s, 0)).toBe(true);
+		expect(s.run.buildings[1]).toMatchObject({ pause: 0, spark: 0 });
+	});
+
 	it("keeps an Idle building Idle", () => {
 		const s = crucibles(1);
 		s.run.buildings[0].recipe = null;
@@ -341,6 +350,18 @@ describe("removeBuilding (gdd 4.3)", () => {
 		s.run.stock[c.resource] = cap(s, c.resource);
 		expect(removeBuilding(s, 0)).toBe(true);
 		expect(s.run.stock[c.resource]).toBe(cap(s, c.resource) + c.qty);
+	});
+
+	it("Undo after Remove keeps the remaining downtime and spark (gdd 4.3, 12.5)", () => {
+		const s = drills(1);
+		s.unlocked.push(`buildings/${DRILL}`);
+		expect(setRecipe(s, 0, FROST)).toBe(true);
+		s.run.buildings[0].spark = 7;
+		const gone = { ...s.run.buildings[0] };
+		expect(gone.pause).toBe(downtime);
+		expect(removeBuilding(s, 0)).toBe(true);
+		expect(restoreBuilding(s, gone)).toBe(true);
+		expect(s.run.buildings.at(-1)).toEqual(gone);
 	});
 
 	it("refuses a bad index, state untouched", () => {

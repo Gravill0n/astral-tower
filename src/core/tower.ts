@@ -27,6 +27,16 @@ const laterFloorSpace = floorRow.provides;
 export const floorSpace = (floor: number): number =>
 	floor === 1 ? balance.globals["Starting floor space"].value : laterFloorSpace;
 
+// Modules that run in this milestone; each later one adds its own (user
+// decision). Other modules' buildings are inert: owned and placed, never run.
+export const LIVE_MODULES: readonly string[] = ["Foundry", "Tower", "Shared"];
+const inert = new Set(
+	balance.buildings
+		.filter((b) => !LIVE_MODULES.includes(b.module))
+		.map((b) => b.building),
+);
+export const isInert = (type: string): boolean => inert.has(type);
+
 const spaces = new Map(balance.buildings.map((b) => [b.building, b.space]));
 export const spaceOf = (type: string): number => spaces.get(type) ?? 0;
 
@@ -115,7 +125,8 @@ const downtime = balance.globals["Switch or move downtime"].value;
 
 // Puts building `index` on `recipe`, or Idle (null) at once. A change onto a
 // recipe starts the downtime (GDD 4.3); its current recipe is a no-op. False
-// and state untouched for a bad index or a recipe locked or of another type.
+// and state untouched for a bad index, an inert building or a recipe locked or
+// of another type.
 export const setRecipe = (
 	state: State,
 	index: number,
@@ -127,6 +138,7 @@ export const setRecipe = (
 	if (recipe !== null) {
 		const row = balance.recipes.find((r) => r.recipe === recipe);
 		if (
+			isInert(b.type) ||
 			row?.building !== b.type ||
 			!state.unlocked.includes(`recipes/${recipe}`)
 		)

@@ -1,14 +1,28 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
+import { apprentices } from "./apprentices.ts";
+import { phaseAt } from "./clock.ts";
 import { buildingCost, buyBuilding, nextCost } from "./cost.ts";
+import { manaFlow } from "./mana.ts";
 import { cap } from "./production.ts";
-import { MAX_FLOOR_NAME, MAX_FLOORS, newGame } from "./state.ts";
+import { loadSave } from "./save.ts";
+import {
+	MAX_FLOOR_NAME,
+	MAX_FLOORS,
+	newGame,
+	type State,
+	TICK,
+} from "./state.ts";
+import { step } from "./step.ts";
 import {
 	buyFloor,
 	duplicateBuilding,
 	FLOOR_ROW,
 	floorSpace,
 	floorUse,
+	isInert,
+	LIVE_MODULES,
 	moveBuilding,
 	newBuilding,
 	removeBuilding,
@@ -19,6 +33,7 @@ import {
 	stepUp,
 } from "./tower.ts";
 import { updateUnlocks } from "./unlocks.ts";
+import { shellView } from "./view.ts";
 
 const start = balance.globals["Starting floor space"].value;
 const later = balance.buildings.find(
@@ -334,5 +349,147 @@ describe("removeBuilding (gdd 4.3)", () => {
 		for (const i of [1, -1, 0.5, Number.NaN])
 			expect(removeBuilding(s, i)).toBe(false);
 		expect(s).toEqual(before);
+	});
+});
+
+const GARDEN_BED = "Garden bed";
+const COMPOSTER = "Composter";
+const DOCK = "Dock";
+const RICH_SOIL = "Rich soil";
+
+// Three floors, two running drills, and stock for any inert building.
+const inertBase = () => {
+	const s = newGame(0);
+	s.run.floors.push("", "");
+	s.unlocked.push(
+		`recipes/${EMBER}`,
+		...[GARDEN_BED, COMPOSTER, DOCK].map((t) => `buildings/${t}`),
+	);
+	s.run.buildings.push(newBuilding(DRILL, EMBER), newBuilding(DRILL, EMBER));
+	Object.assign(s.run.stock, {
+		"Ember ore": 50,
+		"Star slag": 150,
+		Planter: 5,
+		Emberbrass: 100,
+		Frostglass: 50,
+		Runeplates: 80,
+		"Charm coils": 30,
+	});
+	return s;
+};
+
+describe("inert later-module buildings (gdd 4.2, user decision)", () => {
+	it("reads inert-ness from the Buildings module column", () => {
+		for (const b of balance.buildings)
+			expect(isInert(b.building)).toBe(!LIVE_MODULES.includes(b.module));
+		expect(isInert(GARDEN_BED)).toBe(true);
+		expect(isInert(CRUCIBLE)).toBe(false);
+	});
+
+	it.each([GARDEN_BED, COMPOSTER, DOCK])(
+		"a %s takes space and raises its next cost but stays Idle",
+		(type) => {
+			const s = inertBase();
+			const row = balance.buildings.find((b) => b.building === type);
+			if (!row) throw new Error(`no ${type} row`);
+			const used = floorUse(s)[0].used;
+			expect(buyBuilding(s, type, 1, { recipe: RICH_SOIL })).toBe(true);
+			const b = s.run.buildings[2];
+			expect(b.recipe).toBeNull();
+			expect(floorUse(s)[0].used).toBe(used + spaceOf(type));
+			expect(s.run.stock[row.costs[0].resource]).toBe(
+				inertBase().run.stock[row.costs[0].resource] -
+					nextCost(buildingCost(row), 0)[0].qty,
+			);
+			s.unlocked.push(`recipes/${RICH_SOIL}`);
+			const before = structuredClone(s);
+			expect(setRecipe(s, 2, RICH_SOIL)).toBe(false);
+			expect(stepUp(s, type, RICH_SOIL)).toBe(false);
+			expect(s).toEqual(before);
+		},
+	);
+
+	it.each([GARDEN_BED, COMPOSTER, DOCK])(
+		"after 60 ticks a %s changes nothing but floor space",
+		(type) => {
+			const without = inertBase();
+			const withIt = inertBase();
+			expect(buyBuilding(withIt, type, 1)).toBe(true);
+			withIt.run.stock = structuredClone(without.run.stock); // refund the cost
+			step(without, 60 * TICK);
+			step(withIt, 60 * TICK);
+			expect(withIt.run.stock).toEqual(without.run.stock);
+			expect(withIt.run.stock[RICH_SOIL]).toBeUndefined();
+			expect(withIt.run.produced).toEqual(without.run.produced);
+			expect(apprentices(withIt)).toEqual(apprentices(without));
+			const view = (s: State) => ({ ...shellView(s), space: null });
+			expect(view(withIt)).toEqual(view(without));
+		},
+	);
+
+	it("module gates follow only their own unlock keys", () => {
+		const s = inertBase();
+		s.run.floors = [""];
+		s.unlocked = [`recipes/${EMBER}`, "buildings/Apprentice quarters"];
+		s.run.floors.push("");
+		Object.assign(s.run.stock, { Runeplates: 1000, Lenses: 100 });
+		const nav = () => shellView(s).nav;
+		expect(nav().gardens.status).toBe("locked");
+		expect(buyBuilding(s, "Apprentice quarters", 1)).toBe(true);
+		expect(nav().gardens.status).toBe("open");
+		expect(nav().guild.status).toBe("locked");
+		for (const type of [GARDEN_BED, COMPOSTER]) {
+			s.run.stock["Star slag"] = 150;
+			updateUnlocks(s);
+			const before = nav();
+			expect(buyBuilding(s, type, 1)).toBe(true);
+			expect(nav()).toEqual(before);
+		}
+		s.run.floors.push("");
+		updateUnlocks(s);
+		expect(nav().guild.status).toBe("open");
+		const before = nav();
+		expect(buyBuilding(s, DOCK, 1)).toBe(true);
+		expect(nav()).toEqual(before);
+	});
+
+	it("caps Docks at Max Docks, state untouched", () => {
+		const max = balance.globals["Max Docks"].value;
+		const s = inertBase();
+		Object.assign(s.run.stock, { Runeplates: 1e6, "Charm coils": 1e6 });
+		expect(buyBuilding(s, DOCK, max + 1)).toBe(false);
+		expect(buyBuilding(s, DOCK, max)).toBe(true);
+		const before = structuredClone(s);
+		expect(buyBuilding(s, DOCK, 1)).toBe(false);
+		expect(duplicateBuilding(s, 2)).toBe(false);
+		expect(s).toEqual(before);
+	});
+
+	it("moves, duplicates and removes as usual", () => {
+		const s = inertBase();
+		expect(buyBuilding(s, GARDEN_BED, 1)).toBe(true);
+		expect(moveBuilding(s, 2, 2)).toBe(true);
+		expect(duplicateBuilding(s, 2)).toBe(true);
+		expect(s.run.buildings[3]).toMatchObject({ recipe: null, floor: 2 });
+		expect(removeBuilding(s, 3)).toBe(true);
+		expect(s.run.buildings).toHaveLength(3);
+	});
+
+	it("the Garden bed in the v2 two-floor fixture loads and draws nothing", () => {
+		const text = readFileSync(
+			new URL("./saves/v2-two-floors.json", import.meta.url),
+			"utf8",
+		);
+		const loaded = loadSave(text);
+		if (!loaded.ok) throw new Error(loaded.error);
+		const s = loaded.state;
+		expect(s.run.buildings.some((b) => b.type === GARDEN_BED)).toBe(true);
+		const bare = structuredClone(s);
+		bare.run.buildings = bare.run.buildings.filter(
+			(b) => b.type !== GARDEN_BED,
+		);
+		const phase = phaseAt(s.time);
+		expect(manaFlow(s, phase)).toEqual(manaFlow(bare, phase));
+		expect(apprentices(s)).toEqual(apprentices(bare));
 	});
 });

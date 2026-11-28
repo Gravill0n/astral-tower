@@ -12,7 +12,7 @@ import {
 	type State,
 	TICK,
 } from "./state.ts";
-import { floorSpace, spaceOf } from "./tower.ts";
+import { floorSpace, isInert, spaceOf } from "./tower.ts";
 import { UNLOCK_KEYS } from "./unlocks.ts";
 
 export const MAX_SAVE_LENGTH = 1024 * 1024; // characters; both formats are ~1 byte each
@@ -86,7 +86,10 @@ const SaveSchema = z.strictObject({
 							{
 								message: "recipe does not belong to this building",
 							},
-						),
+						)
+						.refine((b) => b.recipe === null || !isInert(b.type), {
+							message: "this building does not run yet",
+						}),
 				)
 				.max(MAX_BUILDINGS),
 			upgrades: counts(Upgrade, count),

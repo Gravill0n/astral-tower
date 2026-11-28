@@ -205,6 +205,12 @@ describe("loadSave rejects hostile input without throwing", () => {
 			},
 		],
 		[
+			"inert building with a recipe",
+			(r) => {
+				r.run.buildings = [{ ...placed("Composter", 1), recipe: "Rich soil" }];
+			},
+		],
+		[
 			"extra building field",
 			(r) => {
 				r.run.buildings = [{ type: recipe.building, recipe: null, x: 1 }];
@@ -662,6 +668,13 @@ describe("v2 floor bounds (GDD 4.1)", () => {
 				{ length: balance.globals["Starting floor space"].value },
 				() => placed(CRUCIBLE, 1),
 			);
+		});
+		expect(loadSave(text).ok).toBe(true);
+	});
+
+	it("accepts an inert building with no recipe", () => {
+		const text = tampered((r) => {
+			r.run.buildings = [placed("Composter", 1)];
 		});
 		expect(loadSave(text).ok).toBe(true);
 	});

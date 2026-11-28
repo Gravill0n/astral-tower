@@ -188,6 +188,7 @@ test("keyboard shortcuts switch screens, list themselves and go back", async ({
 		"Foundry",
 		"Gardens",
 		"Stats",
+		"Mine by hand",
 		"Close a panel or go back",
 		"List shortcuts",
 	]);
@@ -213,6 +214,45 @@ test("keyboard shortcuts switch screens, list themselves and go back", async ({
 	});
 	await key.press("2");
 	await expect(page).toHaveURL(/#\/$/);
+});
+
+// GDD 12.5: M mines by hand from any screen, once per press.
+test("M mines by hand, not while typing or with a dialog open", async ({
+	page,
+}, info) => {
+	test.skip(info.project.name !== "desktop", "desktop shortcuts");
+	const hand = g["Hand mining"];
+	const stock = (k: number) =>
+		new RegExp(
+			`\\+${n(hand.value)} ${hand.unit} per click · ${n(k * hand.value)} /`,
+		);
+	await page.goto("/#/buildings");
+	const orbit = page.getByRole("region", { name: "Floor 0 · Orbit" });
+	await expect(orbit).toContainText(stock(0)); // app mounted
+	const key = page.keyboard;
+	await key.press("m");
+	await key.press("m");
+	await key.press("Shift+M");
+	await expect(orbit).toContainText(stock(3));
+	await key.down("m"); // holding does not repeat
+	await key.down("m");
+	await key.up("m");
+	await expect(orbit).toContainText(stock(4));
+	await key.press("Control+m");
+	await key.press("?");
+	const list = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+	await expect(list).toContainText("Mine by hand");
+	await key.press("m"); // the open dialog owns the keys
+	await key.press("Escape");
+	await expect(list).toBeHidden();
+	await page.evaluate(() => {
+		const input = document.createElement("input");
+		document.body.append(input);
+		input.focus();
+	});
+	await key.press("m");
+	await key.press("1"); // fires nothing either; proves the m press settled
+	await expect(orbit).toContainText(stock(4));
 });
 
 test("Esc with no in-app history goes to Overview", async ({ page }, info) => {

@@ -4,9 +4,13 @@ import {
 	bonusesFor,
 	cap,
 	lineRates,
+	MANA_OUTPUT,
 	mineByHand,
 	multipliers,
 	runLines,
+	SPEED,
+	STORAGE_CAP,
+	targetOf,
 } from "./production.ts";
 import { newGame, type State } from "./state.ts";
 import { TICK_S, tick } from "./step.ts";
@@ -90,7 +94,7 @@ describe("lineRates (gdd 3.6)", () => {
 });
 
 describe("bonusesFor", () => {
-	it("has no sources in M2", () => {
+	it("has no sources with no upgrades", () => {
 		expect(bonusesFor(newGame(0), newBuilding("Crucible"))).toEqual([]);
 	});
 });
@@ -236,6 +240,69 @@ describe("runLines (gdd 5.1, 3.1)", () => {
 		s.run.overchannel = 2;
 		for (let t = 0; t < mine.time; t += TICK_S) tick(s, balance.clock[0]);
 		expect(s.run.stock[ore]).toBeCloseTo(2 * mine.outQty);
+	});
+});
+
+const upgrade = (name: string) => {
+	const row = balance.upgrades.find((u) => u.upgrade === name);
+	if (!row) throw new Error(`Upgrades: no ${name}`);
+	return row;
+};
+
+describe("Foundry upgrades (gdd 5.6, 3.1, 3.6)", () => {
+	it("names effects from the Upgrades tab", () => {
+		const effects = balance.upgrades.map((u) => u.effect);
+		for (const e of [SPEED, MANA_OUTPUT, STORAGE_CAP])
+			expect(effects).toContain(e);
+	});
+
+	it("resolves every speed and mana output target to a building", () => {
+		const names = balance.buildings.map((b) => b.building);
+		const keyed = balance.upgrades.filter(
+			(u) => u.effect === SPEED || u.effect === MANA_OUTPUT,
+		);
+		expect(keyed.length).toBeGreaterThan(0);
+		for (const u of keyed) expect(names).toContain(targetOf(u.target));
+	});
+
+	it("Drill bits speeds drills by level × perLevel, same mana draw", () => {
+		const bits = upgrade("Drill bits");
+		expect(targetOf(bits.target)).toBe(mine.building);
+		const plain = withLines(mine, 1);
+		const s = withLines(mine, 1);
+		s.run.upgrades[bits.upgrade] = 2;
+		const before = runLines(plain, mine.time, ones);
+		const after = runLines(s, mine.time, ones);
+		expect(s.run.stock[ore]).toBeCloseTo(mine.outQty * (1 + 2 * bits.perLevel));
+		expect(after.drawn).toBeCloseTo(before.drawn);
+	});
+
+	it("speeds only the target building", () => {
+		const s = withLines(brass, 1);
+		s.run.upgrades["Drill bits"] = 2;
+		expect(bonusesFor(s, s.run.buildings[0])).toEqual([]);
+	});
+
+	it("Attuner coils raises the mana made per crystal", () => {
+		const coils = upgrade("Attuner coils");
+		expect(targetOf(coils.target)).toBe(attune.building);
+		const s = withLines(attune, 1);
+		const [crystal] = attune.inputs;
+		s.run.stock[crystal.resource] = 100;
+		s.run.upgrades[coils.upgrade] = 3;
+		const flow = runLines(s, attune.time, ones);
+		expect(flow.made).toBeCloseTo(attune.outQty * (1 + 3 * coils.perLevel));
+		expect(s.run.stock[crystal.resource]).toBeCloseTo(100 - crystal.qty);
+	});
+
+	it("Bigger stores raises every cap by level × perLevel", () => {
+		const stores = upgrade("Bigger stores");
+		const s = newGame(0);
+		s.run.upgrades[stores.upgrade] = 2;
+		for (const r of balance.resources)
+			expect(cap(s, r.resource)).toBeCloseTo(
+				r.storageCap * (1 + 2 * stores.perLevel),
+			);
 	});
 });
 

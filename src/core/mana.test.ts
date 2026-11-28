@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
-import { MANA_JAR, manaFlow } from "./mana.ts";
+import { JAR_CAPACITY, MANA_JAR, manaFlow } from "./mana.ts";
 import { STARLIGHT_COLLECTOR } from "./production.ts";
 import { newGame, type State, TICK } from "./state.ts";
 import { step, tick } from "./step.ts";
@@ -158,6 +158,24 @@ describe("Mana Jars (gdd 3.3)", () => {
 		expect(f.wasted).toBeCloseTo(f.made - jarRate);
 		tick(s, lit);
 		expect(s.run.jarMana).toBeCloseTo(jarRate);
+	});
+
+	it("names an effect from the Upgrades tab", () => {
+		expect(balance.upgrades.map((u) => u.effect)).toContain(JAR_CAPACITY);
+	});
+
+	it("Bigger jars raises capacity by level × perLevel", () => {
+		const bigger = balance.upgrades.find((u) => u.upgrade === "Bigger jars");
+		if (!bigger) throw new Error("Upgrades: no Bigger jars");
+		const s = newGame(0);
+		jars(s, 1);
+		s.run.upgrades[bigger.upgrade] = 2;
+		const capacity = jarCap * (1 + 2 * bigger.perLevel);
+		s.run.jarMana = capacity - 1;
+		expect(manaFlow(s, dark).charge).toBeCloseTo(1);
+		tick(s, dark);
+		expect(s.run.jarMana).toBeCloseTo(capacity);
+		expect(s.run.milestones.fillManaJar).toBe(true);
 	});
 
 	it("stops at capacity and sets fillManaJar", () => {

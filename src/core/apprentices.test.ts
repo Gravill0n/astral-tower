@@ -4,6 +4,7 @@ import {
 	APPRENTICE_QUARTERS,
 	advanceRecruits,
 	apprentices,
+	PER_QUARTERS,
 	recruit,
 } from "./apprentices.ts";
 import { bulkCost, recruitCost } from "./cost.ts";
@@ -63,6 +64,18 @@ describe("apprentices (gdd 3.4)", () => {
 		const a = apprentices(s);
 		expect(a.count).toBe(start + 3);
 		expect(a.room).toBe(start + 2 * (quarters.provides ?? 0));
+	});
+
+	it("Bunk beds adds level × perLevel room per quarters", () => {
+		expect(balance.upgrades.map((u) => u.effect)).toContain(PER_QUARTERS);
+		const bunks = balance.upgrades.find((u) => u.upgrade === "Bunk beds");
+		if (!bunks) throw new Error("Upgrades: no Bunk beds");
+		const s = newGame(0);
+		add(s, APPRENTICE_QUARTERS, null, 2);
+		s.run.upgrades[bunks.upgrade] = 3;
+		expect(apprentices(s).room).toBe(
+			start + 2 * ((quarters.provides ?? 0) + 3 * bunks.perLevel),
+		);
 	});
 
 	it("needed sums non-Idle buildings only", () => {

@@ -8,6 +8,7 @@ import {
 	recruitCost,
 	spend,
 } from "./cost.ts";
+import { upgradeBonus } from "./production.ts";
 import type { State } from "./state.ts";
 
 // Named in code; a test asserts it exists in the Buildings tab.
@@ -17,11 +18,13 @@ const quartersRow = balance.buildings.find(
 );
 if (!quartersRow?.provides)
 	throw new Error(`Buildings: ${APPRENTICE_QUARTERS} has no provides`);
-const perQuarters = quartersRow.provides; // seam: Bunk beds (M4)
+const perQuarters = quartersRow.provides;
+// Upgrade effect named in code; a test asserts it exists in the Upgrades tab.
+export const PER_QUARTERS = "Apprentices per quarters";
 const start = balance.globals["Starting apprentices"].value;
 const need = new Map(balance.buildings.map((b) => [b.building, b.apprentices]));
 
-// count = Starting + recruited; room = Starting + quarters × provides;
+// count = Starting + recruited; room = Starting + quarters × (provides + Bunk beds);
 // needed = Σ apprentices of non-Idle buildings; free = count (seam: crews in
 // flight, M6). factor = free ÷ needed capped at 1, for buildings needing any.
 export const apprentices = (state: State) => {
@@ -36,7 +39,10 @@ export const apprentices = (state: State) => {
 	const free = count;
 	return {
 		count,
-		room: start + quarters * perQuarters,
+		room:
+			start +
+			quarters *
+				(perQuarters + upgradeBonus(state, PER_QUARTERS, APPRENTICE_QUARTERS)),
 		needed,
 		free,
 		factor: atLeast(free, needed) ? 1 : free / needed,

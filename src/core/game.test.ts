@@ -190,6 +190,22 @@ describe("offline equals online from the mid-game save (GDD 11.1)", () => {
 		expect(random).toEqual(once);
 	});
 
+	it("gives the same 3 h with upgrades bought (gdd 5.6)", () => {
+		const end = t0 + 3 * H;
+		const upgraded = () => {
+			const s = midGame();
+			for (const u of balance.upgrades) s.run.upgrades[u.upgrade] = u.maxLevel;
+			return s;
+		};
+		const once = upgraded();
+		step(once, end);
+		const perSecond = upgraded();
+		for (let t = t0 + TICK; t <= end; t += TICK) step(perSecond, t);
+		expect(once).not.toEqual(midGame());
+		expectNoNegative(once);
+		expect(perSecond).toEqual(once);
+	});
+
 	it("simulates only the Offline cap of a 30 h gap", () => {
 		const away = midGame();
 		expect(step(away, t0 + 30 * H)).toEqual({

@@ -35,8 +35,50 @@ export const multipliers = (bonuses: Bonus[]): Multipliers => {
 
 const NO_BONUS: Multipliers = multipliers([]);
 
-// Seam: M4/M5 add runes, upgrades, meals and foremen.
-export const bonusesFor = (_state: State, _building: Building): Bonus[] => [];
+// Upgrade effects named in code; a test asserts each exists in the Upgrades tab.
+export const SPEED = "Speed";
+export const MANA_OUTPUT = "Mana output";
+export const STORAGE_CAP = "Storage cap";
+
+// An upgrade's target names a building exactly or with "s" or "es".
+export const targetOf = (target: string): string | undefined =>
+	balance.buildings.find((b) =>
+		[b.building, `${b.building}s`, `${b.building}es`].includes(target),
+	)?.building;
+
+const upgradeTargets = balance.upgrades.map((u) => ({
+	...u,
+	building: targetOf(u.target),
+}));
+
+// Σ level × perLevel of the upgrades with this effect (on this building, if given).
+export const upgradeBonus = (
+	state: State,
+	effect: string,
+	building?: string,
+): number => {
+	let sum = 0;
+	for (const u of upgradeTargets)
+		if (
+			u.effect === effect &&
+			(building === undefined || u.building === building)
+		)
+			sum += (state.run.upgrades[u.upgrade] ?? 0) * u.perLevel;
+	return sum;
+};
+
+const outputOf = new Map(balance.recipes.map((r) => [r.recipe, r.output]));
+
+// Upgrades: speed for the target building, output on its Mana lines (GDD 5.6).
+// Seam: M5/M6 add runes, meals and foremen.
+export const bonusesFor = (state: State, building: Building): Bonus[] => {
+	const speed = upgradeBonus(state, SPEED, building.type);
+	const output =
+		building.recipe !== null && outputOf.get(building.recipe) === MANA
+			? upgradeBonus(state, MANA_OUTPUT, building.type)
+			: 0;
+	return speed || output ? [{ speed, output }] : [];
+};
 
 // Per building: cycles/s, mana draw (mana/s) and output per cycle. Speed bonuses
 // leave draw alone (GDD 3.6); an apprentice shortage lowers it with speed. The
@@ -59,9 +101,10 @@ const staffed = new Set(
 
 const caps = new Map(balance.resources.map((r) => [r.resource, r.storageCap]));
 
-// Seam: M4 adds Bigger stores. Unknown resources have no cap.
-export const cap = (_state: State, resource: string): number =>
-	caps.get(resource) ?? Number.POSITIVE_INFINITY;
+// Bigger stores scales every cap. Unknown resources have no cap.
+export const cap = (state: State, resource: string): number =>
+	(caps.get(resource) ?? Number.POSITIVE_INFINITY) *
+	(1 + upgradeBonus(state, STORAGE_CAP));
 
 const room = (state: State, resource: string) => {
 	const c = cap(state, resource);

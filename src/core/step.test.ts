@@ -14,6 +14,7 @@ import {
 import { loadSave, saveToString } from "./save.ts";
 import { newGame, type State, TICK } from "./state.ts";
 import { step, TICK_S, tick } from "./step.ts";
+import { newBuilding } from "./tower.ts";
 import { updateUnlocks } from "./unlocks.ts";
 
 const H = 3_600_000;
@@ -141,10 +142,9 @@ describe("each tick gets the phase at its start", () => {
 		const boundary = start + before.ends * 60_000;
 		const state = newGame(boundary - TICK);
 		for (let k = 0; k < n; k++)
-			state.run.buildings.push({
-				type: STARLIGHT_COLLECTOR,
-				recipe: collect.recipe,
-			});
+			state.run.buildings.push(
+				newBuilding(STARLIGHT_COLLECTOR, collect.recipe),
+			);
 		expect(phaseAt(state.time)).toBe(before);
 		expect(phaseAt(boundary)).toBe(after);
 		step(state, boundary);
@@ -201,7 +201,7 @@ describe("full-mana tick equals the slow path", () => {
 		// Short of mana as saved: a full jar covers the deficit.
 		"v1-mid-game": (() => {
 			const s = fixture("v1-mid-game");
-			s.run.buildings.push({ type: MANA_JAR, recipe: null });
+			s.run.buildings.push(newBuilding(MANA_JAR));
 			s.run.jarMana = jarSize;
 			return s;
 		})(),

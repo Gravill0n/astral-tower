@@ -13,6 +13,7 @@ import {
 	upgradeCost,
 } from "./cost.ts";
 import { MAX_BUILDINGS, newGame } from "./state.ts";
+import { newBuilding } from "./tower.ts";
 
 const drill = balance.buildings.find((b) => b.building === "Star Drill");
 const bench = balance.buildings.find(
@@ -178,7 +179,7 @@ describe("buyBuilding", () => {
 		const state = newGame(0);
 		state.unlocked.push(key);
 		for (let i = 0; i < MAX_BUILDINGS - 1; i++)
-			state.run.buildings.push({ type: "Apprentice quarters", recipe: null });
+			state.run.buildings.push(newBuilding("Apprentice quarters"));
 		state.run.stock[ore.resource] = Number.MAX_VALUE;
 		const before = structuredClone(state);
 		expect(buyBuilding(state, drill.building, 2)).toBe(false);
@@ -189,7 +190,7 @@ describe("buyBuilding", () => {
 	it("spends the bulk cost and adds n buildings on the first unlocked recipe", () => {
 		const state = newGame(0);
 		state.unlocked.push(key);
-		state.run.buildings.push({ type: drill.building, recipe: null });
+		state.run.buildings.push(newBuilding(drill.building));
 		const total = sum(ore.qty, drill.growth, 1, 10);
 		state.run.stock[ore.resource] = total + 5;
 		expect(buyBuilding(state, drill.building, 10)).toBe(true);

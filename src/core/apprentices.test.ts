@@ -11,6 +11,7 @@ import { MANA_JAR, manaFlow } from "./mana.ts";
 import { loadSave, saveToString } from "./save.ts";
 import { newGame, type State } from "./state.ts";
 import { step, TICK_S, tick } from "./step.ts";
+import { newBuilding } from "./tower.ts";
 
 const start = balance.globals["Starting apprentices"].value;
 const row = (name: string) => {
@@ -28,7 +29,7 @@ const mine = recipe("Mine Ember ore");
 const crucible = row(brass.building);
 const quarters = row(APPRENTICE_QUARTERS);
 const add = (s: State, type: string, r: string | null, n: number) => {
-	for (let i = 0; i < n; i++) s.run.buildings.push({ type, recipe: r });
+	for (let i = 0; i < n; i++) s.run.buildings.push(newBuilding(type, r));
 };
 // Crucibles needing `extra` apprentices more than the starting pool.
 const short = (extra: number) => (start + extra) / crucible.apprentices;

@@ -1,0 +1,156 @@
+{
+	"version": 2,
+	"time": 1796000000000,
+	"unlocked": [
+		"buildings/Star Drill",
+		"recipes/Mine Ember ore",
+		"buildings/Crucible",
+		"recipes/Emberbrass",
+		"buildings/Runewright's Bench",
+		"recipes/Runeplates",
+		"buildings/Apprentice quarters",
+		"buildings/Mana Jar",
+		"buildings/Garden bed",
+		"recipes/Mine Frost ore"
+	],
+	"run": {
+		"elapsed": 2400,
+		"stock": {
+			"Ember ore": 35.5,
+			"Emberbrass": 60.25,
+			"Star slag": 40,
+			"Runeplates": 12
+		},
+		"buildings": [
+			{
+				"type": "Star Drill",
+				"recipe": "Mine Ember ore",
+				"floor": 0,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Star Drill",
+				"recipe": "Mine Ember ore",
+				"floor": 0,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Star Drill",
+				"recipe": "Mine Ember ore",
+				"floor": 0,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Star Drill",
+				"recipe": "Mine Frost ore",
+				"floor": 0,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Crucible",
+				"recipe": "Emberbrass",
+				"floor": 1,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Crucible",
+				"recipe": "Emberbrass",
+				"floor": 1,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Crucible",
+				"recipe": "Emberbrass",
+				"floor": 1,
+				"pause": 12,
+				"spark": 0
+			},
+			{
+				"type": "Crucible",
+				"recipe": null,
+				"floor": 1,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Runewright's Bench",
+				"recipe": "Runeplates",
+				"floor": 1,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Runewright's Bench",
+				"recipe": "Runeplates",
+				"floor": 1,
+				"pause": 0,
+				"spark": 18
+			},
+			{
+				"type": "Apprentice quarters",
+				"recipe": null,
+				"floor": 1,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Mana Jar",
+				"recipe": null,
+				"floor": 1,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Crucible",
+				"recipe": "Emberbrass",
+				"floor": 2,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Runewright's Bench",
+				"recipe": "Runeplates",
+				"floor": 2,
+				"pause": 0,
+				"spark": 0
+			},
+			{
+				"type": "Garden bed",
+				"recipe": null,
+				"floor": 2,
+				"pause": 0,
+				"spark": 0
+			}
+		],
+		"upgrades": {
+			"Drill bits": 1
+		},
+		"produced": {
+			"Ember ore": 900,
+			"Mana": 2400,
+			"Emberbrass": 300,
+			"Star slag": 150,
+			"Runeplates": 40
+		},
+		"handMined": {
+			"Ember ore": 12
+		},
+		"milestones": {
+			"manaShortage": true
+		},
+		"jarMana": 120,
+		"overchannel": 1.25,
+		"recruited": 1,
+		"recruitQueue": 0,
+		"recruitProgress": 0,
+		"floors": ["", "Terrace"],
+		"surge": 37.5,
+		"sparks": 2
+	}
+}

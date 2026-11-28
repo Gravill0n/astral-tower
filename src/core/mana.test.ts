@@ -4,6 +4,7 @@ import { MANA_JAR, manaFlow } from "./mana.ts";
 import { STARLIGHT_COLLECTOR } from "./production.ts";
 import { newGame, type State, TICK } from "./state.ts";
 import { step, tick } from "./step.ts";
+import { newBuilding } from "./tower.ts";
 
 const recipe = (name: string) => {
 	const row = balance.recipes.find((r) => r.recipe === name);
@@ -12,7 +13,7 @@ const recipe = (name: string) => {
 };
 const add = (s: State, r: ReturnType<typeof recipe>, n: number) => {
 	for (let i = 0; i < n; i++)
-		s.run.buildings.push({ type: r.building, recipe: r.recipe });
+		s.run.buildings.push(newBuilding(r.building, r.recipe));
 };
 const base = balance.globals["Base mana generation"].value;
 const mine = recipe("Mine Ember ore");
@@ -140,8 +141,7 @@ const jarRow = balance.buildings.find((b) => b.building === MANA_JAR);
 const jarCap = jarRow?.provides ?? 0;
 const jarRate = balance.globals["Mana Jar rate"].value;
 const jars = (s: State, n: number) => {
-	for (let i = 0; i < n; i++)
-		s.run.buildings.push({ type: MANA_JAR, recipe: null });
+	for (let i = 0; i < n; i++) s.run.buildings.push(newBuilding(MANA_JAR));
 };
 
 describe("Mana Jars (gdd 3.3)", () => {

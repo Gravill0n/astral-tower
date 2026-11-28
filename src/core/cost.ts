@@ -2,6 +2,7 @@
 // recruiting. `atLeast` is the only affordability and threshold test in the core.
 import { type Balance, balance } from "../data/index.ts";
 import { type Counts, MAX_BUILDINGS, type State } from "./state.ts";
+import { newBuilding } from "./tower.ts";
 import { updateUnlocks } from "./unlocks.ts";
 
 // Engine constant, not a balance value: relative tolerance for float drift.
@@ -93,10 +94,8 @@ export const buyBuilding = (state: State, type: string, n: number): boolean => {
 	const costs = bulkCost(buildingCost(row), owned, n);
 	if (!affordable(state.run.stock, costs)) return false;
 	spend(state.run.stock, costs);
-	const added = Array.from({ length: n }, () => ({
-		type,
-		recipe: null as string | null,
-	}));
+	// ponytail: always floor 1 (or Orbit) until placement lands (Task 2).
+	const added = Array.from({ length: n }, () => newBuilding(type));
 	state.run.buildings.push(...added);
 	updateUnlocks(state);
 	const recipe = balance.recipes.find(

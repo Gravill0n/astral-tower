@@ -3,6 +3,7 @@ import { balance, type Unlock } from "../data/index.ts";
 import { buyBuilding } from "./cost.ts";
 import { newGame, newRun } from "./state.ts";
 import { TICK_S, tick } from "./step.ts";
+import { newBuilding } from "./tower.ts";
 import { isMet, UNLOCK_KEYS, updateUnlocks } from "./unlocks.ts";
 
 const unlockOf = (kind: Unlock["kind"]) => {
@@ -33,16 +34,16 @@ describe("isMet", () => {
 	it("own: counts buildings of the type", () => {
 		const state = newGame(0);
 		for (let i = 1; i < own.count; i++)
-			state.run.buildings.push({ type: own.building, recipe: null });
+			state.run.buildings.push(newBuilding(own.building));
 		expect(isMet(own, state)).toBe(false);
-		state.run.buildings.push({ type: own.building, recipe: null });
+		state.run.buildings.push(newBuilding(own.building));
 		expect(isMet(own, state)).toBe(true);
 	});
 
 	it("comesWith: own at least one", () => {
 		const state = newGame(0);
 		expect(isMet(comesWith, state)).toBe(false);
-		state.run.buildings.push({ type: comesWith.building, recipe: null });
+		state.run.buildings.push(newBuilding(comesWith.building));
 		expect(isMet(comesWith, state)).toBe(true);
 	});
 
@@ -114,7 +115,7 @@ describe("updateUnlocks", () => {
 		expect(buyBuilding(state, "Star Drill", 1)).toBe(true);
 		expect(state.unlocked).toContain(`recipes/${firstDrillRecipe.recipe}`);
 		expect(state.run.buildings).toEqual([
-			{ type: "Star Drill", recipe: firstDrillRecipe.recipe },
+			newBuilding("Star Drill", firstDrillRecipe.recipe),
 		]);
 	});
 

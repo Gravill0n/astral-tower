@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSave, saveToString } from "./core/save.ts";
 import { newGame, TICK } from "./core/state.ts";
+import { newBuilding } from "./core/tower.ts";
 import {
 	BROKEN_KEY,
 	type Env,
@@ -58,7 +59,7 @@ describe("startGame: load", () => {
 	it("loads a valid save and catches up to now", () => {
 		const old = newGame(start - 60 * TICK);
 		old.run.recruited = 2;
-		old.run.buildings.push({ type: "Star Drill", recipe: "Mine Ember ore" });
+		old.run.buildings.push(newBuilding("Star Drill", "Mine Ember ore"));
 		const storage = memoryStorage({ [SAVE_KEY]: saveToString(old) });
 		const game = startGame(env(storage));
 		stop = game.stop;
@@ -288,7 +289,7 @@ describe("startGame: first-load catch-up", () => {
 		const saved = savedState(storage);
 		expect(saved.time).toBe(time + gap);
 		// Only the loaded save carries these (a new game has none).
-		expect(saved.run.buildings).toEqual(fixture.run.buildings);
+		expect(saved.run.buildings).toMatchObject(fixture.run.buildings);
 		expect(saved.unlocked).toEqual(expect.arrayContaining(fixture.unlocked));
 	});
 });

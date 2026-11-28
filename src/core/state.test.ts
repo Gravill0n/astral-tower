@@ -24,6 +24,9 @@ describe("newGame", () => {
 			recruited: 0,
 			recruitQueue: 0,
 			recruitProgress: 0,
+			floors: [""],
+			surge: 0,
+			sparks: 0,
 		});
 	});
 
@@ -38,7 +41,13 @@ describe("newRun", () => {
 		const state = newGame(0);
 		state.unlocked.push("buildings/Star Drill");
 		state.run.stock["Ember ore"] = 5;
-		state.run.buildings.push({ type: "Star Drill", recipe: null });
+		state.run.buildings.push({
+			type: "Star Drill",
+			recipe: null,
+			floor: 0,
+			pause: 0,
+			spark: 0,
+		});
 		state.run.recruited = 3;
 
 		const next = newRun(state);

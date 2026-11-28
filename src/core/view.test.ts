@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { balance } from "../data/index.ts";
 import { phaseAt } from "./clock.ts";
 import { newGame } from "./state.ts";
+import { newBuilding } from "./tower.ts";
 import { GATES, shellView, upcoming } from "./view.ts";
 
 const MIN = 60_000;
@@ -40,8 +41,8 @@ describe("shellView top bar (gdd 12.1)", () => {
 		const s = newGame(hour);
 		const a = balance.buildings[1];
 		const b = balance.buildings[2];
-		s.run.buildings.push({ type: a.building, recipe: null });
-		s.run.buildings.push({ type: b.building, recipe: null });
+		s.run.buildings.push(newBuilding(a.building));
+		s.run.buildings.push(newBuilding(b.building));
 		expect(shellView(s).space.used).toBe(a.space + b.space);
 	});
 
@@ -51,7 +52,7 @@ describe("shellView top bar (gdd 12.1)", () => {
 		if (!r) throw new Error("Recipes: need one drawing mana");
 		const n = Math.ceil((g["Base mana generation"].value * 2) / r.mana);
 		for (let i = 0; i < n; i++)
-			s.run.buildings.push({ type: r.building, recipe: r.recipe });
+			s.run.buildings.push(newBuilding(r.building, r.recipe));
 		for (const x of r.inputs) s.run.stock[x.resource] = 1e9;
 		s.run.recruited = 1e6; // never short of apprentices
 		const v = shellView(s);

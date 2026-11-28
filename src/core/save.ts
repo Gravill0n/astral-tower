@@ -4,7 +4,15 @@ import { z } from "zod";
 import { balance } from "../data/index.ts";
 import { MilestoneSchema } from "../data/unlock.ts";
 import { recruitTime } from "./apprentices.ts";
-import { MAX_BUILDINGS, SAVE_VERSION, type State, TICK } from "./state.ts";
+import {
+	MAX_BUILDINGS,
+	MAX_FLOOR_NAME,
+	MAX_FLOORS,
+	SAVE_VERSION,
+	type State,
+	TICK,
+} from "./state.ts";
+import { floorSpace, spaceOf } from "./tower.ts";
 import { UNLOCK_KEYS } from "./unlocks.ts";
 
 export const MAX_SAVE_LENGTH = 1024 * 1024; // characters; both formats are ~1 byte each
@@ -30,46 +38,113 @@ const count = z.number().int().nonnegative();
 // Partial: a missing key means 0. A plain z.record with enum keys is exhaustive in Zod 4.
 const counts = (key: z.ZodEnum, value = amount) => z.partialRecord(key, value);
 
+// Orbit holds exactly the space-0 buildings, every floor exists and none is
+// over its space (GDD 4.1).
+const checkFloors = (
+	run: { floors: string[]; buildings: { type: string; floor: number }[] },
+	ctx: z.RefinementCtx,
+) => {
+	const used = Array<number>(run.floors.length + 1).fill(0);
+	for (const b of run.buildings) {
+		const space = spaceOf(b.type);
+		if (b.floor > run.floors.length || (b.floor === 0) !== (space === 0)) {
+			ctx.addIssue({
+				code: "custom",
+				message: `${b.type} cannot be on floor ${b.floor}`,
+			});
+			return;
+		}
+		used[b.floor] += space;
+	}
+	for (let f = 1; f < used.length; f++)
+		if (used[f] > floorSpace(f))
+			ctx.addIssue({ code: "custom", message: `floor ${f} is over its space` });
+};
+
 const SaveSchema = z.strictObject({
 	version: z.literal(SAVE_VERSION),
 	// A save from the future pauses until real time catches up (clock rule).
 	time: count.multipleOf(TICK).max(MAX_TIME),
 	unlocked: z.array(names(UNLOCK_KEYS)),
-	run: z.strictObject({
-		elapsed: amount,
-		stock: counts(Resource),
-		buildings: z
-			.array(
-				z
-					.strictObject({ type: BuildingType, recipe: Recipe.nullable() })
-					.refine(
-						(b) => b.recipe === null || recipeBuilding.get(b.recipe) === b.type,
-						{
-							message: "recipe does not belong to this building",
-						},
-					),
-			)
-			.max(MAX_BUILDINGS),
-		upgrades: counts(Upgrade, count),
-		produced: counts(z.enum([...Resource.options, "Mana"])),
-		handMined: counts(Resource),
-		milestones: z.partialRecord(MilestoneSchema, z.literal(true)),
-		jarMana: amount,
-		overchannel: z
-			.number()
-			.min(1)
-			.max(balance.globals["Overchannel max"].value),
-		recruited: count,
-		recruitQueue: count,
-		recruitProgress: amount.max(recruitTime),
-	}),
+	run: z
+		.strictObject({
+			elapsed: amount,
+			stock: counts(Resource),
+			buildings: z
+				.array(
+					z
+						.strictObject({
+							type: BuildingType,
+							recipe: Recipe.nullable(),
+							floor: count,
+							pause: amount,
+							spark: amount,
+						})
+						.refine(
+							(b) =>
+								b.recipe === null || recipeBuilding.get(b.recipe) === b.type,
+							{
+								message: "recipe does not belong to this building",
+							},
+						),
+				)
+				.max(MAX_BUILDINGS),
+			upgrades: counts(Upgrade, count),
+			produced: counts(z.enum([...Resource.options, "Mana"])),
+			handMined: counts(Resource),
+			milestones: z.partialRecord(MilestoneSchema, z.literal(true)),
+			jarMana: amount,
+			overchannel: z
+				.number()
+				.min(1)
+				.max(balance.globals["Overchannel max"].value),
+			recruited: count,
+			recruitQueue: count,
+			recruitProgress: amount.max(recruitTime),
+			floors: z.array(z.string().max(MAX_FLOOR_NAME)).min(1).max(MAX_FLOORS),
+			surge: amount,
+			sparks: count,
+		})
+		.superRefine(checkFloors),
 });
 
 // MIGRATIONS[v] turns a version v save into version v + 1 (it must set the new
 // version). Never edit a step once shipped; a shape change bumps SAVE_VERSION,
 // adds a step and adds a fixture in saves/.
 export type Migrations = Record<number, (raw: unknown) => unknown>;
-export const MIGRATIONS: Migrations = {};
+export const MIGRATIONS: Migrations = {
+	// v2 (M4): Orbit takes the space-0 buildings; the others fill the lowest
+	// floor with room in save order, adding floors so nothing is lost. Anything
+	// malformed passes through for the schema to reject.
+	1: (raw) => {
+		const save = raw as { run?: { buildings?: unknown } | null };
+		const buildings = save.run?.buildings;
+		if (!Array.isArray(buildings) || buildings.length > MAX_BUILDINGS)
+			return { ...save, version: 2 };
+		const free = [floorSpace(1)]; // free[i] is floor i + 1's free space
+		const placed = buildings.map((b: { type?: unknown }) => {
+			const space = spaceOf(String(b?.type));
+			let floor = 0;
+			if (space > 0) {
+				floor = free.findIndex((f) => f >= space) + 1;
+				if (floor === 0) floor = free.push(floorSpace(free.length + 1));
+				free[floor - 1] -= space;
+			}
+			return { ...b, floor, pause: 0, spark: 0 };
+		});
+		return {
+			...save,
+			version: 2,
+			run: {
+				...save.run,
+				buildings: placed,
+				floors: free.map(() => ""),
+				surge: 0,
+				sparks: 0,
+			},
+		};
+	},
+};
 
 // Brings a parsed save up to SAVE_VERSION. Throws on a bad version or a gap.
 export const migrate = (raw: unknown, migrations = MIGRATIONS): unknown => {

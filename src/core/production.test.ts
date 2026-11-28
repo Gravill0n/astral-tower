@@ -10,6 +10,7 @@ import {
 } from "./production.ts";
 import { newGame, type State } from "./state.ts";
 import { TICK_S, tick } from "./step.ts";
+import { newBuilding } from "./tower.ts";
 
 const buff = (source: string) => {
 	const row = balance.buffs.find((b) => b.source === source);
@@ -90,9 +91,7 @@ describe("lineRates (gdd 3.6)", () => {
 
 describe("bonusesFor", () => {
 	it("has no sources in M2", () => {
-		expect(bonusesFor(newGame(0), { type: "Crucible", recipe: null })).toEqual(
-			[],
-		);
+		expect(bonusesFor(newGame(0), newBuilding("Crucible"))).toEqual([]);
 	});
 });
 
@@ -111,7 +110,7 @@ const ones = {
 const withLines = (r: ReturnType<typeof recipe>, n: number): State => {
 	const s = newGame(0);
 	for (let i = 0; i < n; i++)
-		s.run.buildings.push({ type: r.building, recipe: r.recipe });
+		s.run.buildings.push(newBuilding(r.building, r.recipe));
 	return s;
 };
 const mine = recipe("Mine Ember ore");
@@ -132,7 +131,7 @@ describe("runLines (gdd 5.1, 3.1)", () => {
 
 	it("skips Idle buildings", () => {
 		const s = newGame(0);
-		s.run.buildings.push({ type: mine.building, recipe: null });
+		s.run.buildings.push(newBuilding(mine.building));
 		runLines(s, 10, ones);
 		expect(s.run.stock).toEqual({});
 	});
@@ -193,7 +192,7 @@ describe("runLines (gdd 5.1, 3.1)", () => {
 
 	it("feeds earlier lines' output to later lines in Recipes-tab order", () => {
 		const s = withLines(brass, 1);
-		s.run.buildings.push({ type: mine.building, recipe: mine.recipe });
+		s.run.buildings.push(newBuilding(mine.building, mine.recipe));
 		runLines(s, 1, ones);
 		expect(s.run.produced[brass.output]).toBeGreaterThan(0);
 	});

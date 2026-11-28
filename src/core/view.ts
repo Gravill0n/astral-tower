@@ -11,6 +11,7 @@ import {
 import { type Phase, phaseAt } from "./clock.ts";
 import {
 	affordable,
+	atLeast,
 	buildingCost,
 	buildRoom,
 	bulkCost,
@@ -134,7 +135,58 @@ export const shellView = (state: State) => {
 		nav: nav(state),
 		tower: towerView(state, next),
 		foundry: foundryView(state, next, grid.factor),
+		needs: needs(state, grid),
+		goal: goal(state),
 	};
+};
+
+// Needs you (GDD 12.3): only the item types live modules produce, each with
+// the screen its one button opens.
+type Need =
+	| { kind: "apprentices"; short: number; to: Screen }
+	| { kind: "mana"; short: number; to: Screen }
+	| { kind: "cap"; resource: string; cap: number; to: Screen };
+
+const needs = (state: State, grid: ReturnType<typeof manaFlow>): Need[] => {
+	const out: Need[] = [];
+	const crew = apprentices(state);
+	if (crew.factor < 1)
+		out.push({
+			kind: "apprentices",
+			short: crew.needed - crew.free,
+			to: "buildings",
+		});
+	// Demand beyond what is made and the jars give (GDD 3.6).
+	if (grid.factor < 1)
+		out.push({
+			kind: "mana",
+			short: grid.demand - grid.made - grid.discharge,
+			to: "foundry",
+		});
+	for (const { resource } of balance.resources) {
+		const c = cap(state, resource);
+		if (Number.isFinite(c) && atLeast(state.run.stock[resource] ?? 0, c))
+			out.push({ kind: "cap", resource, cap: c, to: "foundry" });
+	}
+	return out;
+};
+
+// First-run goal card (GDD 12.3): until the Library opens, the first live
+// Buildings row not yet done, in sheet order. The floor row is done with floor 2.
+const goalRows = balance.buildings.filter((b) => !isInert(b.building));
+const goal = (state: State): string | null => {
+	const done = new Set(state.unlocked);
+	if (done.has(`buildings/${GATES.library}`)) return null;
+	const floors = state.run.floors.length;
+	for (const row of goalRows) {
+		const type = row.building;
+		const isFloor = type === FLOOR_ROW;
+		if (isFloor ? floors > 1 : state.run.buildings.some((b) => b.type === type))
+			continue;
+		if (!done.has(`buildings/${type}`)) return `Next goal: ${row.unlock.text}`;
+		return isFloor ? `Build floor ${floors + 1}` : `Build your first ${type}`;
+	}
+	return null;
 };
 
 export type ShellView = ReturnType<typeof shellView>;

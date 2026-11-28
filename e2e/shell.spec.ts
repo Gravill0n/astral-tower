@@ -410,7 +410,7 @@ test("overview needs you and the module cards", async ({ page }) => {
 	const card = cards.getByRole("link");
 	await expect(card).toHaveCount(1);
 	await expect(card).toContainText("Arcane Foundry");
-	await expect(card).toContainText("Bottleneck—");
+	await expect(card).toContainText("BottleneckNone");
 	const base = g["Base mana generation"].value;
 	const bar = page
 		.getByRole("banner")

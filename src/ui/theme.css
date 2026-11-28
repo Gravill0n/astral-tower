@@ -370,9 +370,49 @@ a:hover {
 	font-size: 12px;
 }
 
-/* Needs you (GDD 12.3): empty in M3, so just its heading and one line. */
+/* Needs you (GDD 12.3): one row per item, its button at the end. */
 .needs h2 {
 	margin-bottom: 8px;
+}
+
+.needs-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.needs-list li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.btn.see-all {
+	display: none;
+	margin-top: 8px;
+}
+
+/* Mobile: the first 4 items, then "See all" reveals the rest. */
+@media (max-width: 767.98px) {
+	.needs-list:not(.all) li:nth-child(n + 5) {
+		display: none;
+	}
+
+	.btn.see-all {
+		display: inline-flex;
+	}
+}
+
+/* First-run goal card (GDD 12.3): one line at the top. */
+.goal p {
+	margin: 0;
+	font-weight: 800;
+	color: var(--gold);
 }
 
 /* Module cards (GDD 12.3): a grid on desktop, one column on mobile. */

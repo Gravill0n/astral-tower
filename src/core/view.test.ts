@@ -15,6 +15,7 @@ import {
 	nextCost,
 	recruitCost,
 } from "./cost.ts";
+import { manaFlow } from "./mana.ts";
 import { cap, mineByHand } from "./production.ts";
 import { loadSave } from "./save.ts";
 import { newGame } from "./state.ts";
@@ -24,6 +25,7 @@ import {
 	duplicateBuilding,
 	FLOOR_ROW,
 	floorUse,
+	isInert,
 	moveBuilding,
 	newBuilding,
 	removeBuilding,
@@ -820,5 +822,96 @@ describe("towerView recruit (gdd 3.4 Recruiting, 12.2)", () => {
 		expect(r.queued).toBe(max.n);
 		expect(r.reason).toBe("room");
 		expect(r.buy.every((b) => !b.ok)).toBe(true);
+	});
+});
+
+describe("shellView Overview needs and goal (gdd 12.3)", () => {
+	const midGame = () => {
+		const loaded = loadSave(
+			readFileSync(
+				new URL("./saves/v1-mid-game.json", import.meta.url),
+				"utf8",
+			),
+		);
+		if (!loaded.ok) throw new Error(loaded.error);
+		return loaded.state;
+	};
+
+	it("needs nothing in a new game", () => {
+		expect(shellView(newGame(hour)).needs).toEqual([]);
+	});
+
+	it("lists apprentices short and a mana shortage in the mid-game save", () => {
+		const s = midGame();
+		const v = shellView(s);
+		const crew = apprentices(s);
+		const grid = manaFlow(s, phaseAt(s.time));
+		expect(grid.factor).toBeLessThan(1);
+		expect(v.needs).toContainEqual({
+			kind: "apprentices",
+			short: crew.needed - crew.free,
+			to: "buildings",
+		});
+		const mana = v.needs.find((n) => n.kind === "mana");
+		expect(mana?.to).toBe("foundry");
+		// Supply is what the grid delivers: demand × factor.
+		expect(mana?.kind === "mana" && mana.short).toBeCloseTo(
+			grid.demand * (1 - grid.factor),
+		);
+	});
+
+	it("adds one cap item per full resource, opening the Foundry", () => {
+		const s = newGame(hour);
+		const ore = balance.resources[0].resource;
+		s.run.stock[ore] = cap(s, ore);
+		expect(shellView(s).needs).toEqual([
+			{ kind: "cap", resource: ore, cap: cap(s, ore), to: "foundry" },
+		]);
+	});
+
+	it("starts the goal at the drill's unlock, then the first drill", () => {
+		const s = newGame(hour);
+		const drill = row(STAR_DRILL);
+		expect(shellView(s).goal).toBe(`Next goal: ${drill.unlock.text}`);
+		expect(drill.unlock.text).toBe("Mine 10 Ember ore by hand");
+		while (!s.unlocked.includes(`buildings/${STAR_DRILL}`)) mineByHand(s);
+		expect(shellView(s).goal).toBe(`Build your first ${STAR_DRILL}`);
+		s.run.buildings.push(newBuilding(STAR_DRILL));
+		expect(shellView(s).goal).toBe(
+			`Next goal: ${balance.buildings[1].unlock.text}`,
+		);
+	});
+
+	it("names the next floor for the Tower floor row", () => {
+		const s = newGame(hour);
+		for (const b of balance.buildings.slice(0, 7))
+			s.run.buildings.push(newBuilding(b.building));
+		expect(shellView(s).goal).toBe(`Next goal: ${row(FLOOR_ROW).unlock.text}`);
+		s.unlocked.push(`buildings/${FLOOR_ROW}`);
+		expect(shellView(s).goal).toBe(`Build floor ${s.run.floors.length + 1}`);
+	});
+
+	it("walks the live rows in sheet order, never naming an inert one", () => {
+		const s = newGame(hour);
+		const inert = balance.buildings.filter((b) => isInert(b.building));
+		const seen: string[] = [];
+		for (const b of balance.buildings) {
+			if (isInert(b.building)) continue;
+			seen.push(shellView(s).goal ?? "");
+			s.unlocked.push(`buildings/${b.building}`);
+			seen.push(shellView(s).goal ?? "");
+			if (b.building === FLOOR_ROW) s.run.floors.push("");
+			else s.run.buildings.push(newBuilding(b.building));
+		}
+		for (const text of seen)
+			for (const b of inert) expect(text).not.toContain(b.building);
+		expect(seen).toContain("Build your first Apprentice quarters");
+		expect(shellView(s).goal).toBeNull();
+	});
+
+	it("hides the goal once the Library opens", () => {
+		const s = newGame(hour);
+		s.unlocked.push(`buildings/${GATES.library}`);
+		expect(shellView(s).goal).toBeNull();
 	});
 });

@@ -2,8 +2,9 @@
 // in the right panel (below on mobile), Coming up.
 
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import type { Phase } from "../core/clock.ts";
-import type { Screen } from "../core/view.ts";
+import type { Screen, ShellView } from "../core/view.ts";
 import { balance } from "../data/index.ts";
 import {
 	formatDuration,
@@ -28,6 +29,68 @@ const Name = ({ p }: { p: Phase }) => {
 	);
 };
 
+const needText = (need: ShellView["needs"][number], format: NumberFormat) => {
+	const n = (x: number) => formatNumber(x, format);
+	if (need.kind === "apprentices")
+		return `${n(need.short)} ${need.short === 1 ? "apprentice" : "apprentices"} short`;
+	if (need.kind === "mana") return `Mana short by ${n(need.short)}/s`;
+	return `${need.resource} is full (${n(need.cap)})`;
+};
+
+// Needs you (GDD 12.3): one button per item, opening the place that fixes it.
+// Mobile shows the first 4 (CSS) and "See all" toggles the rest.
+const MOBILE_NEEDS = 4;
+const NeedsYou = () => {
+	const needs = useGame((s) => s.view.needs);
+	const format = useGame((s) => s.prefs.numberFormat);
+	const [all, setAll] = useState(false);
+	const count = needs.length;
+	return (
+		<section className="card needs" aria-labelledby="needs-you">
+			<h2 id="needs-you">
+				Needs you{" "}
+				<small>
+					{count} {count === 1 ? "thing" : "things"}
+				</small>
+			</h2>
+			{count === 0 ? (
+				<p>Nothing needs you right now. The tower runs on its own.</p>
+			) : (
+				<ul className={all ? "needs-list all" : "needs-list"}>
+					{needs.map((need) => {
+						const text = needText(need, format);
+						const to = SCREENS.find((s) => s.screen === need.to);
+						return (
+							<li key={need.kind === "cap" ? need.resource : need.kind}>
+								<span>{text}</span>
+								{to && (
+									<Link
+										to={to.path}
+										className="btn"
+										aria-label={`Open ${to.label}: ${text}`}
+									>
+										Open {to.label}
+									</Link>
+								)}
+							</li>
+						);
+					})}
+				</ul>
+			)}
+			{count > MOBILE_NEEDS && (
+				<button
+					type="button"
+					className="btn see-all"
+					aria-expanded={all}
+					onClick={() => setAll(!all)}
+				>
+					{all ? "Show fewer" : "See all"}
+				</button>
+			)}
+		</section>
+	);
+};
+
 // Module cards (GDD 12.3 table): two key numbers each. Only the Foundry's are
 // live in M3; the rest show "—" until their module's milestone fills them.
 const KEYS: Partial<Record<Screen, [string, string]>> = {
@@ -40,12 +103,12 @@ const KEYS: Partial<Record<Screen, [string, string]>> = {
 };
 
 const ModuleCards = () => {
-	const { nav, mana } = useGame((s) => s.view);
+	const { nav, mana, foundry } = useGame((s) => s.view);
 	const format = useGame((s) => s.prefs.numberFormat);
 	const n = (x: number) => formatNumber(x, format);
 	const live: Partial<Record<Screen, { values: string[]; line: string }>> = {
 		foundry: {
-			values: [formatRate(mana.net, format, "s"), "—"],
+			values: [formatRate(mana.net, format, "s"), foundry.bottleneck ?? "None"],
 			line: `${n(mana.made)} made · ${n(mana.drawn)} drawn`,
 		},
 	};
@@ -77,12 +140,18 @@ const ModuleCards = () => {
 };
 
 export const Overview = () => {
-	const { clock, comingUp } = useGame((s) => s.view);
+	const { clock, comingUp, goal } = useGame((s) => s.view);
 	const format = useGame((s) => s.prefs.numberFormat);
 	return (
 		<div className="overview">
 			<div className="overview-main">
 				<h1>Overview</h1>
+				{/* First-run goal card (GDD 12.3): inline, never a pop-up. */}
+				{goal && (
+					<section className="card goal" aria-label="Next goal">
+						<p>{goal}</p>
+					</section>
+				)}
 				<section className="card strip" aria-label="Constellation clock">
 					<p className="strip-now">
 						{clock.phase.constellation} · {formatDuration(clock.leftS)} left
@@ -101,14 +170,7 @@ export const Overview = () => {
 						))}
 					</ol>
 				</section>
-				{/* M3 produces none of the GDD 12.3 item types, so the list is always
-				    empty; the mobile cap of 4 and "See all" come with the first item. */}
-				<section className="card needs" aria-labelledby="needs-you">
-					<h2 id="needs-you">
-						Needs you <small>0 things</small>
-					</h2>
-					<p>Nothing needs you right now. The tower runs on its own.</p>
-				</section>
+				<NeedsYou />
 				<ModuleCards />
 			</div>
 			<aside className="card panel" aria-labelledby="coming-up">

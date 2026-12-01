@@ -4,10 +4,13 @@ import type { Unlock } from "../data/index.ts";
 
 // Engine constants, not balance values.
 export const TICK = 1000; // ms per simulated tick
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 // Cap on owned buildings so a save or a ×max buy cannot grow without bound.
 // ponytail: flat cap; revisit in M4 when floors land (space may bound it instead).
 export const MAX_BUILDINGS = 2000;
+// Every building fits on one floor, so a migrated save never needs more.
+export const MAX_FLOORS = MAX_BUILDINGS;
+export const MAX_FLOOR_NAME = 24; // characters
 
 export type Milestone = Extract<Unlock, { kind: "milestone" }>["milestone"];
 
@@ -17,6 +20,9 @@ export type Counts = Record<string, number>;
 export type Building = {
 	type: string;
 	recipe: string | null; // null = Idle
+	floor: number; // 0 = Orbit (space-0 buildings), else 1…floors.length
+	pause: number; // s of switch or move downtime left
+	spark: number; // s of spark pause left
 };
 
 export type Run = {
@@ -33,6 +39,9 @@ export type Run = {
 	recruited: number;
 	recruitQueue: number;
 	recruitProgress: number; // s towards the next recruit
+	floors: string[]; // one name per built floor, "" = the default "Floor N"
+	surge: number; // Surge meter points
+	sparks: number; // Overchannel sparks this run
 };
 
 export type State = {
@@ -55,6 +64,9 @@ const freshRun = (): Run => ({
 	recruited: 0,
 	recruitQueue: 0,
 	recruitProgress: 0,
+	floors: [""],
+	surge: 0,
+	sparks: 0,
 });
 
 export const newGame = (now: number): State => ({

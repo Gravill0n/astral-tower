@@ -4,6 +4,7 @@
 import { balance, type Unlock } from "../data/index.ts";
 import { atLeast } from "./cost.ts";
 import { newGame, type State } from "./state.ts";
+import { floorUse } from "./tower.ts";
 
 type Row = { key: string; unlock: Unlock };
 
@@ -46,9 +47,14 @@ const status = (
 			return atLeast(run.stock[u.resource] ?? 0, u.count);
 		case "mineByHand":
 			return atLeast(run.handMined[u.resource] ?? 0, u.count);
-		case "floor": // M4 floors
-		case "floorFull": // M4 floors
-		case "sparks": // M4 Overchannel
+		case "floor":
+			return run.floors.length >= u.floor;
+		case "floorFull": {
+			const f = floorUse(state)[u.floor - 1];
+			return f !== undefined && atLeast(f.used, f.total);
+		}
+		case "sparks":
+			return atLeast(run.sparks, u.count);
 		case "harvest": // M5 Garden
 		case "harvestUnder": // M5 Garden
 		case "ownShip": // M6 Guild

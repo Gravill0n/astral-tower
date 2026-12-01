@@ -1,10 +1,11 @@
 // Keyboard shortcuts (GDD 12.5): 1–9 switch screens, Esc closes a panel or goes
-// back, ? lists them. M and H arrive with M4 and M5.
+// back, M mines by hand, ? lists them. H arrives with M5.
 
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { mineByHand } from "../core/production.ts";
 import type { Nav, Screen } from "../core/view.ts";
-import { SCREENS, type ScreenDef, useGame } from "./Shell.tsx";
+import { SCREENS, type ScreenDef, useAct, useGame } from "./Shell.tsx";
 
 // Q10: the key's sidebar screen. A hidden one gets nothing; a locked one opens
 // its placeholder.
@@ -26,6 +27,7 @@ export const Shortcuts = () => {
 	navRef.current = nav;
 	const list = useRef<HTMLDialogElement>(null);
 	const router = useRouter();
+	const act = useAct();
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -38,6 +40,8 @@ export const Shortcuts = () => {
 				// Q9: back through in-app history, else Overview.
 				if (router.history.canGoBack()) router.history.back();
 				else router.navigate({ to: "/" });
+			} else if (e.key === "m" || e.key === "M") {
+				act(mineByHand);
 			} else if (e.key === "?") {
 				list.current?.showModal(); // native: focus returns on close
 			} else {
@@ -47,7 +51,7 @@ export const Shortcuts = () => {
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [router]);
+	}, [router, act]);
 
 	return (
 		<dialog ref={list} className="shortcuts" aria-label="Keyboard shortcuts">
@@ -63,6 +67,12 @@ export const Shortcuts = () => {
 						<dd>{s.label}</dd>
 					</div>
 				))}
+				<div>
+					<dt>
+						<kbd>M</kbd>
+					</dt>
+					<dd>Mine by hand</dd>
+				</div>
 				<div>
 					<dt>
 						<kbd>Esc</kbd>

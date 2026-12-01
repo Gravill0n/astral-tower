@@ -109,9 +109,6 @@ test("sidebar shows open modules, the next locked one, and navigates", async ({
 	await expect(
 		page.getByRole("heading", { name: "Arcane Foundry" }),
 	).toBeVisible();
-	await expect(
-		page.getByText("This deck is still being fitted."),
-	).toBeVisible();
 
 	await page.goto("/#/guild");
 	await expect(

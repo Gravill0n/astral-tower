@@ -13,6 +13,7 @@ import {
 	upgradeCost,
 } from "./cost.ts";
 import { MAX_BUILDINGS, newGame } from "./state.ts";
+import { floorUse, newBuilding, spaceOf } from "./tower.ts";
 
 const drill = balance.buildings.find((b) => b.building === "Star Drill");
 const bench = balance.buildings.find(
@@ -178,7 +179,7 @@ describe("buyBuilding", () => {
 		const state = newGame(0);
 		state.unlocked.push(key);
 		for (let i = 0; i < MAX_BUILDINGS - 1; i++)
-			state.run.buildings.push({ type: "Apprentice quarters", recipe: null });
+			state.run.buildings.push(newBuilding("Apprentice quarters"));
 		state.run.stock[ore.resource] = Number.MAX_VALUE;
 		const before = structuredClone(state);
 		expect(buyBuilding(state, drill.building, 2)).toBe(false);
@@ -189,7 +190,7 @@ describe("buyBuilding", () => {
 	it("spends the bulk cost and adds n buildings on the first unlocked recipe", () => {
 		const state = newGame(0);
 		state.unlocked.push(key);
-		state.run.buildings.push({ type: drill.building, recipe: null });
+		state.run.buildings.push(newBuilding(drill.building));
 		const total = sum(ore.qty, drill.growth, 1, 10);
 		state.run.stock[ore.resource] = total + 5;
 		expect(buyBuilding(state, drill.building, 10)).toBe(true);
@@ -200,6 +201,105 @@ describe("buyBuilding", () => {
 		expect(
 			state.run.buildings.slice(1).every((b) => b.recipe === first?.recipe),
 		).toBe(true);
+	});
+});
+
+describe("buyBuilding placement (gdd 4.1, 4.3)", () => {
+	const crucible = "Crucible";
+	// A game with `type` unlocked, ample stock and `floors` built floors.
+	const rich = (type: string, floors = 1) => {
+		const state = newGame(0);
+		state.unlocked.push(`buildings/${type}`);
+		for (const r of balance.resources) state.run.stock[r.resource] = 1e12;
+		while (state.run.floors.length < floors) state.run.floors.push("");
+		return state;
+	};
+	// Fills `floor` with Crucibles up to `free` free space.
+	const fill = (
+		state: ReturnType<typeof newGame>,
+		floor: number,
+		free: number,
+	) => {
+		const total = floorUse(state)[floor - 1].total;
+		for (let i = 0; i < total - free; i += spaceOf(crucible))
+			state.run.buildings.push({ ...newBuilding(crucible), floor });
+	};
+	const recipesOf = (type: string) =>
+		balance.recipes.filter((r) => r.building === type);
+
+	it("refuses a 2-space Bench on a floor with 1 free space, state unchanged", () => {
+		const state = rich(bench.building);
+		fill(state, 1, 1);
+		const before = structuredClone(state);
+		expect(buyBuilding(state, bench.building, 1, { floor: 1 })).toBe(false);
+		expect(buyBuilding(state, bench.building, 1)).toBe(false);
+		expect(state).toEqual(before);
+	});
+
+	it("is all or nothing for ×n", () => {
+		const state = rich(bench.building);
+		fill(state, 1, 3 * bench.space - 1);
+		const before = structuredClone(state);
+		expect(buyBuilding(state, bench.building, 3)).toBe(false);
+		expect(state).toEqual(before);
+		expect(buyBuilding(state, bench.building, 2)).toBe(true);
+	});
+
+	it("defaults to the lowest floor with room, per building", () => {
+		const state = rich(bench.building, 3);
+		fill(state, 1, bench.space);
+		fill(state, 2, 0);
+		expect(buyBuilding(state, bench.building, 2)).toBe(true);
+		expect(state.run.buildings.slice(-2).map((b) => b.floor)).toEqual([1, 3]);
+	});
+
+	it("places on at.floor, refusing Orbit and missing floors", () => {
+		const state = rich(bench.building, 2);
+		expect(buyBuilding(state, bench.building, 2, { floor: 2 })).toBe(true);
+		expect(state.run.buildings.map((b) => b.floor)).toEqual([2, 2]);
+		const before = structuredClone(state);
+		for (const floor of [0, 3, 1.5])
+			expect(buyBuilding(state, bench.building, 1, { floor })).toBe(false);
+		expect(state).toEqual(before);
+	});
+
+	it("always puts drills on Orbit", () => {
+		const state = rich(drill.building, 2);
+		fill(state, 1, 0);
+		expect(buyBuilding(state, drill.building, 2, { floor: 2 })).toBe(true);
+		expect(state.run.buildings.slice(-2).map((b) => b.floor)).toEqual([0, 0]);
+	});
+
+	it("refuses the Tower floor row", () => {
+		const state = rich("Tower floor");
+		const before = structuredClone(state);
+		expect(buyBuilding(state, "Tower floor", 1)).toBe(false);
+		expect(state).toEqual(before);
+	});
+
+	it("starts on at.recipe when unlocked for that type", () => {
+		const state = rich(drill.building);
+		const [, second] = recipesOf(drill.building);
+		state.unlocked.push(`recipes/${second.recipe}`);
+		expect(
+			buyBuilding(state, drill.building, 1, { recipe: second.recipe }),
+		).toBe(true);
+		expect(state.run.buildings[0].recipe).toBe(second.recipe);
+	});
+
+	it("falls back to the first unlocked recipe for a locked or foreign at.recipe", () => {
+		const state = rich(drill.building);
+		const [, second] = recipesOf(drill.building);
+		const [foreign] = recipesOf(crucible);
+		state.unlocked.push(`recipes/${foreign.recipe}`);
+		for (const recipe of [second.recipe, foreign.recipe, "Nope"])
+			expect(buyBuilding(state, drill.building, 1, { recipe })).toBe(true);
+		const first = recipesOf(drill.building)[0].recipe;
+		expect(state.run.buildings.map((b) => b.recipe)).toEqual([
+			first,
+			first,
+			first,
+		]);
 	});
 });
 

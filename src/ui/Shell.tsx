@@ -2,11 +2,10 @@
 // module sidebar (GDD 2 Modules), and the placeholder for screens later milestones build.
 
 import { Link, Outlet } from "@tanstack/react-router";
-import type { Store } from "@tanstack/react-store";
 import { useSelector } from "@tanstack/react-store";
 import { createContext, use, useRef } from "react";
 import type { Nav, Screen } from "../core/view.ts";
-import type { Snapshot } from "../game.ts";
+import type { Game, Snapshot } from "../game.ts";
 import {
 	anvil,
 	bookshelf,
@@ -141,13 +140,21 @@ export const SCREENS: ScreenDef[] = [
 
 // The game store, provided once in main.tsx. A React context (not router
 // context) so this module never needs the router's registered types.
-export const GameStore = createContext<Store<Snapshot> | null>(null);
+export const GameStore = createContext<Pick<Game, "store" | "act"> | null>(
+	null,
+);
 
-export const useGame = <T,>(select: (s: Snapshot) => T): T => {
-	const store = use(GameStore);
-	if (!store) throw new Error("GameStore not provided");
-	return useSelector(store, select);
+const useGameStore = () => {
+	const game = use(GameStore);
+	if (!game) throw new Error("GameStore not provided");
+	return game;
 };
+
+export const useGame = <T,>(select: (s: Snapshot) => T): T =>
+	useSelector(useGameStore().store, select);
+
+// Call the returned act from event handlers only (never during render).
+export const useAct = (): Game["act"] => useGameStore().act;
 
 // A sidebar or More sheet entry: a link when open, greyed with its unlock
 // condition when locked. Callers drop hidden screens.

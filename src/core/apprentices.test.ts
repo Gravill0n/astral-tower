@@ -4,6 +4,7 @@ import {
 	APPRENTICE_QUARTERS,
 	advanceRecruits,
 	apprentices,
+	PER_QUARTERS,
 	recruit,
 } from "./apprentices.ts";
 import { bulkCost, recruitCost } from "./cost.ts";
@@ -11,6 +12,7 @@ import { MANA_JAR, manaFlow } from "./mana.ts";
 import { loadSave, saveToString } from "./save.ts";
 import { newGame, type State } from "./state.ts";
 import { step, TICK_S, tick } from "./step.ts";
+import { newBuilding } from "./tower.ts";
 
 const start = balance.globals["Starting apprentices"].value;
 const row = (name: string) => {
@@ -28,7 +30,7 @@ const mine = recipe("Mine Ember ore");
 const crucible = row(brass.building);
 const quarters = row(APPRENTICE_QUARTERS);
 const add = (s: State, type: string, r: string | null, n: number) => {
-	for (let i = 0; i < n; i++) s.run.buildings.push({ type, recipe: r });
+	for (let i = 0; i < n; i++) s.run.buildings.push(newBuilding(type, r));
 };
 // Crucibles needing `extra` apprentices more than the starting pool.
 const short = (extra: number) => (start + extra) / crucible.apprentices;
@@ -62,6 +64,18 @@ describe("apprentices (gdd 3.4)", () => {
 		const a = apprentices(s);
 		expect(a.count).toBe(start + 3);
 		expect(a.room).toBe(start + 2 * (quarters.provides ?? 0));
+	});
+
+	it("Bunk beds adds level × perLevel room per quarters", () => {
+		expect(balance.upgrades.map((u) => u.effect)).toContain(PER_QUARTERS);
+		const bunks = balance.upgrades.find((u) => u.upgrade === "Bunk beds");
+		if (!bunks) throw new Error("Upgrades: no Bunk beds");
+		const s = newGame(0);
+		add(s, APPRENTICE_QUARTERS, null, 2);
+		s.run.upgrades[bunks.upgrade] = 3;
+		expect(apprentices(s).room).toBe(
+			start + 2 * ((quarters.provides ?? 0) + 3 * bunks.perLevel),
+		);
 	});
 
 	it("needed sums non-Idle buildings only", () => {

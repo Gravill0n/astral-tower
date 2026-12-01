@@ -3,7 +3,8 @@ import { balance } from "../data/index.ts";
 import { apprentices } from "./apprentices.ts";
 import type { Phase } from "./clock.ts";
 import { atLeast } from "./cost.ts";
-import { runLines } from "./production.ts";
+import { effectiveOverchannel } from "./overchannel.ts";
+import { runLines, upgradeBonus } from "./production.ts";
 import { type State, TICK } from "./state.ts";
 
 export const baseMana = balance.globals["Base mana generation"].value;
@@ -16,10 +17,16 @@ if (!jarRow?.provides)
 const jarSize = jarRow.provides;
 const jarRate = balance.globals["Mana Jar rate"].value;
 
-// Jars pool their mana in run.jarMana. Seam: Bigger jars (M4) scales capacity.
+// Upgrade effect named in code; a test asserts it exists in the Upgrades tab.
+export const JAR_CAPACITY = "Capacity";
+
+// Jars pool their mana in run.jarMana. Bigger jars scales capacity.
 const jarsOf = (state: State) => {
 	const n = state.run.buildings.filter((b) => b.type === MANA_JAR).length;
-	return { capacity: n * jarSize, rate: n * jarRate };
+	return {
+		capacity: n * jarSize * (1 + upgradeBonus(state, JAR_CAPACITY, MANA_JAR)),
+		rate: n * jarRate,
+	};
 };
 
 // Mana/s at full mana: made = base + Mana lines (input-limited, Collectors only
@@ -46,7 +53,7 @@ export const manaFlowRun = (state: State, phase: Phase) => {
 	};
 	// Seam: hunger (M5).
 	const lines = runLines(scratch, dt, {
-		overchannel: run.overchannel,
+		overchannel: effectiveOverchannel(state),
 		mana: 1,
 		apprentice: apprentices(state).factor,
 		apprenticeSpeed: 1,

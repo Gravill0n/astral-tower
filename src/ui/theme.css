@@ -224,6 +224,10 @@ a:hover {
 	color: var(--loss);
 }
 
+.gain {
+	color: var(--gain);
+}
+
 .sidebar {
 	flex: 0 0 220px;
 	display: flex;
@@ -307,7 +311,8 @@ a:hover {
 }
 
 /* Overview (GDD 12.3): main column plus a right panel, stacked on mobile. */
-.overview {
+.overview,
+.foundry-grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 320px;
 	align-items: start;
@@ -365,9 +370,49 @@ a:hover {
 	font-size: 12px;
 }
 
-/* Needs you (GDD 12.3): empty in M3, so just its heading and one line. */
+/* Needs you (GDD 12.3): one row per item, its button at the end. */
 .needs h2 {
 	margin-bottom: 8px;
+}
+
+.needs-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.needs-list li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.btn.see-all {
+	display: none;
+	margin-top: 8px;
+}
+
+/* Mobile: the first 4 items, then "See all" reveals the rest. */
+@media (max-width: 767.98px) {
+	.needs-list:not(.all) li:nth-child(n + 5) {
+		display: none;
+	}
+
+	.btn.see-all {
+		display: inline-flex;
+	}
+}
+
+/* First-run goal card (GDD 12.3): one line at the top. */
+.goal p {
+	margin: 0;
+	font-weight: 800;
+	color: var(--gold);
 }
 
 /* Module cards (GDD 12.3): a grid on desktop, one column on mobile. */
@@ -426,7 +471,8 @@ a:hover {
 
 /* Narrow desktops (sidebar shown): the right panel drops below the strip. */
 @media (max-width: 1099.98px) {
-	.overview {
+	.overview,
+	.foundry-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}
 }
@@ -729,4 +775,731 @@ a:hover {
 	border-radius: 4px;
 	font: inherit;
 	color: var(--gold-hi);
+}
+
+/* Buttons: at least 44px, keyboard-focusable (GDD 12.5). */
+.btn {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	min-width: 44px;
+	min-height: 44px;
+	padding: 0 14px;
+	border-radius: 14px;
+	border: 1px solid var(--line);
+	background: var(--panel2);
+	color: var(--text);
+	font: 700 15px / 1.2 var(--font-body);
+	cursor: pointer;
+}
+
+.btn small {
+	font-size: 12px;
+	font-weight: 400;
+}
+
+.btn:hover {
+	border-color: var(--gold);
+}
+
+.btn:focus-visible {
+	outline: 2px solid var(--gold-hi);
+	outline-offset: 2px;
+}
+
+.btn:disabled {
+	border-color: var(--line);
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.btn-gold {
+	min-width: 96px;
+	border-color: transparent;
+	background: var(--gold);
+	color: var(--ground);
+	font-weight: 800;
+	font-size: 16px;
+}
+
+.muted {
+	color: var(--muted);
+}
+
+.grow {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Buildings (GDD 4.3): Floor 0 · Orbit. */
+.orbit {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.orbit-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+
+.pill {
+	margin-left: auto;
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--lilac) 12%, transparent);
+	color: var(--muted);
+	font-size: 13px;
+	font-weight: 700;
+}
+
+.hand,
+.build,
+.ore {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	border-radius: 14px;
+	border: 1px solid var(--line);
+	background: var(--panel2);
+}
+
+fieldset.build {
+	margin: 0;
+	min-inline-size: 0;
+}
+
+.hand {
+	padding: 14px 16px;
+	background: color-mix(in srgb, var(--gold) 10%, transparent);
+	border-color: color-mix(in srgb, var(--gold) 35%, transparent);
+}
+
+.ores {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.stepper {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.stepper .btn {
+	padding: 0;
+	font-size: 20px;
+}
+
+.stepper span {
+	min-width: 2.5em;
+	text-align: center;
+	font-weight: 800;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Buildings (GDD 4.1, 4.3): the floor stack above Orbit. */
+.floor {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.floor h2 {
+	margin: 0;
+	font-size: 20px;
+}
+
+.floor-next {
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	padding: 12px 16px;
+	border-radius: 18px;
+	border: 1px dashed var(--line);
+	color: var(--muted);
+}
+
+.floor-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+}
+
+.floor-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 44px;
+	padding: 0 8px 0 0;
+	border: none;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.floor-toggle span {
+	color: var(--muted);
+	transition: transform 0.15s;
+}
+
+.floor-toggle[aria-expanded="true"] span {
+	transform: rotate(90deg);
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 13px;
+	font-weight: 800;
+}
+
+.chips li {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rename {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+}
+
+.rename input {
+	min-height: 44px;
+	width: 16em;
+	max-width: 100%;
+	padding: 0 12px;
+	border-radius: 12px;
+	border: 1px solid var(--line);
+	background: var(--panel2);
+	color: var(--text);
+	font: inherit;
+	font-size: 15px;
+}
+
+.floor-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	grid-auto-flow: dense;
+	gap: 10px;
+	max-width: 760px;
+}
+
+.cell {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 2px;
+	min-width: 0;
+	min-height: 72px;
+	padding: 8px 10px;
+	border-radius: 14px;
+	border: 1px solid var(--line);
+	background: var(--panel2);
+	color: var(--text);
+	font: 15px / 1.2 var(--font-body);
+	text-align: left;
+	cursor: pointer;
+}
+
+.cell strong,
+.cell small {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cell:hover {
+	border-color: var(--gold);
+}
+
+.cell-free {
+	align-items: center;
+	border-style: dashed;
+	background: transparent;
+	color: var(--muted);
+	font-size: 22px;
+}
+
+.floor-toggle:focus-visible,
+.cell:focus-visible,
+.rename input:focus-visible {
+	outline: 2px solid var(--gold-hi);
+	outline-offset: 2px;
+}
+
+/* Build panel (GDD 4.3): the M3 bottom sheet below 768px, a right drawer from
+   768px. Reduced motion drops the slide (global rule above). */
+.drawer .sheet-body {
+	gap: 12px;
+}
+
+.drawer-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.drawer-head h2 {
+	margin: 0;
+	font-size: 20px;
+	overflow-wrap: anywhere;
+}
+
+.drawer p {
+	margin: 0;
+}
+
+.drawer {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+@media (max-width: 767.98px) {
+	.drawer {
+		max-height: 85dvh;
+	}
+}
+
+@media (min-width: 768px) {
+	.drawer {
+		width: min(440px, 100vw);
+		height: 100dvh;
+		max-height: 100dvh;
+		margin: 0 0 0 auto;
+		border-top: 0;
+		border-left: 1px solid var(--line);
+		border-radius: 18px 0 0 18px;
+	}
+
+	.drawer[open] {
+		animation-name: drawer-in;
+	}
+
+	.drawer .sheet-body {
+		min-height: 100%;
+		box-sizing: border-box;
+	}
+}
+
+@keyframes drawer-in {
+	from {
+		transform: translateX(100%);
+	}
+}
+
+.options {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-inline-size: 0;
+}
+
+.option {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 10px 12px;
+	border-radius: 14px;
+	border: 1px solid var(--line);
+	background: var(--panel2);
+	cursor: pointer;
+}
+
+.option:has(input:checked) {
+	border-color: var(--gold);
+}
+
+.option:has(input:disabled) {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+.option-radio {
+	margin: 4px 0 0;
+	accent-color: var(--gold);
+}
+
+.option:has(input:focus-visible) {
+	outline: 2px solid var(--gold-hi);
+	outline-offset: 2px;
+}
+
+.option-head {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 4px 12px;
+}
+
+.option small {
+	overflow-wrap: anywhere;
+}
+
+.build-new {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding-top: 12px;
+	border-top: 1px solid var(--line);
+}
+
+.recipe-pick {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 13px;
+}
+
+.recipe-pick select {
+	min-height: 44px;
+	padding: 0 12px;
+	border-radius: 12px;
+	border: 1px solid var(--line);
+	background: var(--panel2);
+	color: var(--text);
+	font: inherit;
+	font-size: 15px;
+}
+
+.recipe-pick select:focus-visible {
+	outline: 2px solid var(--gold-hi);
+	outline-offset: 2px;
+}
+
+.build-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+/* Edit panel (GDD 4.3) and the Undo notice after Remove (12.5). */
+.figures {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 6px 12px;
+	margin: 0;
+}
+
+.figures dt {
+	color: var(--muted);
+}
+
+.figures dd {
+	margin: 0;
+	color: var(--teal);
+	overflow-wrap: anywhere;
+}
+
+.edit-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-inline-size: 0;
+}
+
+.edit-actions legend {
+	padding: 0 0 6px;
+	font-size: 13px;
+}
+
+.btn-remove {
+	color: var(--coral);
+}
+
+/* Stays in view while the page scrolls; above the mobile tab bar. */
+.undo {
+	position: sticky;
+	bottom: 16px;
+	z-index: 1;
+}
+
+.undo-card {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 16px;
+	border-color: var(--gold);
+}
+
+@media (max-width: 767.98px) {
+	.undo {
+		bottom: calc(80px + env(safe-area-inset-bottom));
+	}
+}
+
+/* Arcane Foundry (GDD 5.3): header, one card per building type, recipe rows. */
+.foundry-head {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+	font-variant-numeric: tabular-nums;
+}
+
+.foundry {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.foundry-section {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+
+/* Sheet names verbatim; a long one ("Runewright's Bench") ellipses. */
+.section-name {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.foundry-section a.btn {
+	text-decoration: none;
+}
+
+.recipes {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.recipe {
+	border-radius: 14px;
+	border: 1px solid var(--line);
+	background: var(--panel2);
+}
+
+.recipe-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 10px;
+	padding: 8px 12px;
+}
+
+.recipe-head {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.recipe-line .floor-toggle {
+	padding: 0 4px;
+	min-width: 44px;
+	justify-content: center;
+}
+
+.recipe-line small {
+	overflow-wrap: anywhere;
+}
+
+.recipe.locked {
+	border-style: dashed;
+	background: none;
+	color: var(--muted);
+	opacity: 0.7;
+}
+
+/* Bottleneck (GDD 5.3): a soft pulsing glow; the global reduced-motion rule
+   leaves the static outline. */
+.recipe.bottleneck {
+	border-color: var(--gold);
+	box-shadow:
+		0 0 0 1px var(--gold),
+		0 0 12px color-mix(in srgb, var(--gold) 45%, transparent);
+	animation: bottleneck-glow 2s ease-in-out infinite alternate;
+}
+
+@keyframes bottleneck-glow {
+	to {
+		box-shadow:
+			0 0 0 1px var(--gold),
+			0 0 20px color-mix(in srgb, var(--gold) 70%, transparent);
+	}
+}
+
+/* Ratios (GDD 5.3): the right panel on desktop, a sheet below 768px. */
+.foundry-title {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.ratios-open {
+	display: none;
+}
+
+.ratios {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 8px 0 0;
+	padding: 0;
+	list-style: none;
+	font-variant-numeric: tabular-nums;
+}
+
+.ratios li {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+}
+
+.ratios small {
+	min-width: 6em;
+	text-align: right;
+}
+
+@media (max-width: 767.98px) {
+	.ratios-open {
+		display: inline-flex;
+	}
+
+	.ratios-panel {
+		display: none;
+	}
+}
+
+.recipe-details {
+	padding: 0 12px 10px;
+	border-top: 1px solid var(--line);
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+
+.recipe-details p {
+	margin: 8px 0 0;
+}
+
+/* Overchannel (GDD 5.4): slider and Surge meter in the Foundry header; the
+   global reduced-motion rule stops the spark twinkle. */
+.overchannel {
+	display: grid;
+	gap: 8px;
+	margin-bottom: 16px;
+}
+
+.overchannel-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.overchannel-row label {
+	min-width: 7em;
+}
+
+.overchannel-bar {
+	flex: 1 1 160px;
+	min-width: 0;
+	min-height: 24px;
+	accent-color: var(--gold);
+}
+
+.sparks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.spark {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 4px 4px 12px;
+	border: 1px solid var(--gold);
+	border-radius: 999px;
+	overflow-wrap: anywhere;
+}
+
+.spark .btn {
+	flex: none;
+	white-space: nowrap;
+}
+
+.spark-star {
+	color: var(--gold-hi);
+	animation: spark-twinkle 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes spark-twinkle {
+	to {
+		opacity: 0.4;
+		transform: scale(0.8);
+	}
+}
+
+/* Upgrades card (GDD 5.6, 12.2): under the Ratios on desktop; after the
+   sections below 1100px. Rows wrap their ×1 / ×10 / ×max under the name. */
+.foundry-side {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	min-width: 0;
+}
+
+.upgrade {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 10px;
+	padding: 8px 12px;
+}
+
+.upgrade small {
+	overflow-wrap: anywhere;
+}
+
+.upgrade-buy {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
 }

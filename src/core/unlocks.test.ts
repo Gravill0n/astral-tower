@@ -3,6 +3,7 @@ import { balance, type Unlock } from "../data/index.ts";
 import { buyBuilding } from "./cost.ts";
 import { newGame, newRun } from "./state.ts";
 import { TICK_S, tick } from "./step.ts";
+import { newBuilding } from "./tower.ts";
 import { isMet, UNLOCK_KEYS, updateUnlocks } from "./unlocks.ts";
 
 const unlockOf = (kind: Unlock["kind"]) => {
@@ -33,16 +34,16 @@ describe("isMet", () => {
 	it("own: counts buildings of the type", () => {
 		const state = newGame(0);
 		for (let i = 1; i < own.count; i++)
-			state.run.buildings.push({ type: own.building, recipe: null });
+			state.run.buildings.push(newBuilding(own.building));
 		expect(isMet(own, state)).toBe(false);
-		state.run.buildings.push({ type: own.building, recipe: null });
+		state.run.buildings.push(newBuilding(own.building));
 		expect(isMet(own, state)).toBe(true);
 	});
 
 	it("comesWith: own at least one", () => {
 		const state = newGame(0);
 		expect(isMet(comesWith, state)).toBe(false);
-		state.run.buildings.push({ type: comesWith.building, recipe: null });
+		state.run.buildings.push(newBuilding(comesWith.building));
 		expect(isMet(comesWith, state)).toBe(true);
 	});
 
@@ -90,9 +91,45 @@ describe("isMet", () => {
 		).toBe(false);
 	});
 
+	it("floor: counts built floors", () => {
+		const state = newGame(0);
+		const u: Unlock = { kind: "floor", text: "", floor: 2 };
+		expect(isMet(u, state)).toBe(false);
+		state.run.floors.push("");
+		expect(isMet(u, state)).toBe(true);
+	});
+
+	it("floorFull: used space reaches that floor's total", () => {
+		const state = newGame(0);
+		const u: Unlock = { kind: "floorFull", text: "", floor: 1 };
+		const total = balance.globals["Starting floor space"].value;
+		for (let i = 1; i < total; i++)
+			state.run.buildings.push(newBuilding("Crucible"));
+		expect(isMet(u, state)).toBe(false);
+		state.run.buildings.push(newBuilding("Crucible"));
+		expect(isMet(u, state)).toBe(true);
+		expect(isMet({ ...u, floor: 2 }, state)).toBe(false);
+	});
+
+	it("sparks: counts this run's Overchannel sparks", () => {
+		const state = newGame(0);
+		const u: Unlock = { kind: "sparks", text: "", count: 10 };
+		state.run.sparks = 9;
+		expect(isMet(u, state)).toBe(false);
+		state.run.sparks = 10;
+		expect(isMet(u, state)).toBe(true);
+	});
+
+	it("10 sparks unlock Steady hands", () => {
+		const state = newGame(0);
+		state.run.sparks = 10;
+		updateUnlocks(state);
+		expect(state.unlocked).toContain("upgrades/Steady hands");
+	});
+
 	it("kinds from later milestones are false", () => {
 		const state = newGame(0);
-		expect(isMet({ kind: "floor", text: "", floor: 0 }, state)).toBe(false);
+		expect(isMet({ kind: "contracts", text: "", count: 0 }, state)).toBe(false);
 	});
 });
 
@@ -114,7 +151,7 @@ describe("updateUnlocks", () => {
 		expect(buyBuilding(state, "Star Drill", 1)).toBe(true);
 		expect(state.unlocked).toContain(`recipes/${firstDrillRecipe.recipe}`);
 		expect(state.run.buildings).toEqual([
-			{ type: "Star Drill", recipe: firstDrillRecipe.recipe },
+			newBuilding("Star Drill", firstDrillRecipe.recipe),
 		]);
 	});
 

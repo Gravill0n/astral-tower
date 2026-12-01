@@ -2,6 +2,7 @@
 // recruiting. `atLeast` is the only affordability and threshold test in the core.
 import { type Balance, balance } from "../data/index.ts";
 import { type Counts, MAX_BUILDINGS, type State } from "./state.ts";
+import { FLOOR_ROW, isInert, newBuilding, placeFor } from "./tower.ts";
 import { updateUnlocks } from "./unlocks.ts";
 
 // Engine constant, not a balance value: relative tolerance for float drift.
@@ -74,35 +75,57 @@ export const maxAffordable = (
 	return n;
 };
 
+// The Dock count is capped at build time (GDD 7.2), so the Guild never
+// inherits more Docks than captains.
+const DOCK = "Dock";
+const maxDocks = g["Max Docks"].value;
+
+// How many more `type` buildings the tower takes: MAX_BUILDINGS, and Max Docks.
+export const buildRoom = (state: State, type: string): number => {
+	const room = MAX_BUILDINGS - state.run.buildings.length;
+	if (type !== DOCK) return room;
+	const docks = state.run.buildings.filter((b) => b.type === DOCK).length;
+	return Math.min(room, maxDocks - docks);
+};
+
 const validCount = (n: number) => Number.isInteger(n) && n > 0;
 
-// All-or-nothing: false and state untouched when locked, unaffordable or past
-// MAX_BUILDINGS. New
-// buildings start on the first unlocked recipe of their type (GDD 4.3), checked
-// after owning them, so "Build the first X" recipes count.
-export const buyBuilding = (state: State, type: string, n: number): boolean => {
+// All-or-nothing: false and state untouched when locked, unaffordable, past
+// MAX_BUILDINGS or not fitting (GDD 4.1). Placed on `at.floor`, else the lowest
+// floor with room. New buildings start on `at.recipe` when unlocked for that
+// type, else the first unlocked one (GDD 4.3), checked after owning them, so
+// "Build the first X" recipes count. Inert buildings always start Idle.
+export const buyBuilding = (
+	state: State,
+	type: string,
+	n: number,
+	at: { floor?: number; recipe?: string } = {},
+): boolean => {
 	const row = balance.buildings.find((b) => b.building === type);
 	if (
 		!row ||
+		type === FLOOR_ROW ||
 		!validCount(n) ||
 		!state.unlocked.includes(`buildings/${type}`) ||
-		state.run.buildings.length + n > MAX_BUILDINGS
+		n > buildRoom(state, type)
 	)
 		return false;
+	const floors = placeFor(state, type, n, at.floor);
+	if (!floors) return false;
 	const owned = state.run.buildings.filter((b) => b.type === type).length;
 	const costs = bulkCost(buildingCost(row), owned, n);
 	if (!affordable(state.run.stock, costs)) return false;
 	spend(state.run.stock, costs);
-	const added = Array.from({ length: n }, () => ({
-		type,
-		recipe: null as string | null,
-	}));
+	const added = floors.map((floor) => ({ ...newBuilding(type), floor }));
 	state.run.buildings.push(...added);
 	updateUnlocks(state);
-	const recipe = balance.recipes.find(
+	const open = balance.recipes.filter(
 		(r) =>
-			r.building === type && state.unlocked.includes(`recipes/${r.recipe}`),
+			!isInert(type) &&
+			r.building === type &&
+			state.unlocked.includes(`recipes/${r.recipe}`),
 	);
+	const recipe = open.find((r) => r.recipe === at.recipe) ?? open[0];
 	for (const b of added) b.recipe = recipe?.recipe ?? null;
 	return true;
 };

@@ -1,8 +1,11 @@
 // Game loop (GDD 11.1, 11.3): load, catch up, step on the wall clock, autosave.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mineByHand } from "./core/production.ts";
 import { loadSave, saveToString } from "./core/save.ts";
 import { newGame, TICK } from "./core/state.ts";
+import { newBuilding } from "./core/tower.ts";
+import { balance } from "./data/index.ts";
 import {
 	BROKEN_KEY,
 	type Env,
@@ -58,7 +61,7 @@ describe("startGame: load", () => {
 	it("loads a valid save and catches up to now", () => {
 		const old = newGame(start - 60 * TICK);
 		old.run.recruited = 2;
-		old.run.buildings.push({ type: "Star Drill", recipe: "Mine Ember ore" });
+		old.run.buildings.push(newBuilding("Star Drill", "Mine Ember ore"));
 		const storage = memoryStorage({ [SAVE_KEY]: saveToString(old) });
 		const game = startGame(env(storage));
 		stop = game.stop;
@@ -223,6 +226,63 @@ describe("startGame: loop and store", () => {
 	});
 });
 
+describe("startGame: act (gdd 11.3)", () => {
+	const unit = balance.globals["Hand mining"].unit ?? "";
+
+	it("applies an action and publishes at once, without waiting for a tick", () => {
+		const storage = memoryStorage();
+		const game = startGame(env(storage));
+		stop = game.stop;
+		const seen = vi.fn();
+		game.store.subscribe(seen);
+		const before = game.store.state.view;
+		game.act(mineByHand);
+		expect(seen).toHaveBeenCalledTimes(1);
+		expect(game.store.state.view).not.toBe(before);
+		game.save();
+		expect(savedState(storage).run.stock[unit]).toBeGreaterThan(0);
+	});
+
+	it("republishes harmlessly when the action returns false", () => {
+		const game = startGame(env(memoryStorage()));
+		stop = game.stop;
+		const seen = vi.fn();
+		game.store.subscribe(seen);
+		game.act(() => false);
+		expect(seen).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the loop and the autosave going after an action throws", () => {
+		const storage = memoryStorage();
+		const game = startGame(env(storage));
+		stop = game.stop;
+		const seen = vi.fn();
+		game.store.subscribe(seen);
+		expect(() =>
+			game.act(() => {
+				throw new Error("bad action");
+			}),
+		).toThrow("bad action");
+		expect(seen).toHaveBeenCalledTimes(1); // still republished
+		vi.advanceTimersByTime(30_000);
+		expect(seen).toHaveBeenCalledTimes(31);
+		expect(savedTime(storage)).toBeGreaterThanOrEqual(start + 30_000 - TICK);
+	});
+
+	it("never lets an action overwrite a newer-version save", () => {
+		const raw = JSON.parse(saveToString(newGame(start)));
+		raw.version += 1;
+		const text = JSON.stringify(raw);
+		const storage = memoryStorage({ [SAVE_KEY]: text });
+		const game = startGame(env(storage));
+		stop = game.stop;
+		game.act(mineByHand);
+		game.save();
+		vi.advanceTimersByTime(31_000);
+		expect(storage.data.get(SAVE_KEY)).toBe(text);
+	});
+});
+
 describe("startGame: autosave", () => {
 	it("saves every 30 s", () => {
 		const storage = memoryStorage();
@@ -288,7 +348,7 @@ describe("startGame: first-load catch-up", () => {
 		const saved = savedState(storage);
 		expect(saved.time).toBe(time + gap);
 		// Only the loaded save carries these (a new game has none).
-		expect(saved.run.buildings).toEqual(fixture.run.buildings);
+		expect(saved.run.buildings).toMatchObject(fixture.run.buildings);
 		expect(saved.unlocked).toEqual(expect.arrayContaining(fixture.unlocked));
 	});
 });

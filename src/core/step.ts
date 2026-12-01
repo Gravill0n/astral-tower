@@ -6,8 +6,9 @@ import { advanceRecruits, apprentices } from "./apprentices.ts";
 import { type Phase, phaseAt } from "./clock.ts";
 import { atLeast } from "./cost.ts";
 import { baseMana, chargeJars, manaFlowRun } from "./mana.ts";
-import { MANA, runLines } from "./production.ts";
-import { type State, TICK } from "./state.ts";
+import { advanceSurge, effectiveOverchannel } from "./overchannel.ts";
+import { type Line, MANA, runLines } from "./production.ts";
+import { type Counts, type State, TICK } from "./state.ts";
 import { updateUnlocks } from "./unlocks.ts";
 
 export const TICK_S = TICK / 1000;
@@ -17,8 +18,8 @@ const capTicks = Math.floor(
 	(balance.globals["Offline cap"].value * 3_600_000) / TICK,
 );
 
-// One tick of TICK_S seconds in `phase`.
-export const tick = (state: State, phase: Phase): void => {
+// One tick of TICK_S seconds in `phase`. Returns its lines' uptimes.
+export const tick = (state: State, phase: Phase): Line[] => {
 	const dt = TICK_S;
 	const run = state.run;
 	const dry = manaFlowRun(state, phase);
@@ -36,7 +37,7 @@ export const tick = (state: State, phase: Phase): void => {
 	} else {
 		// Seam: hunger (M5).
 		lines = runLines(state, dt, {
-			overchannel: run.overchannel,
+			overchannel: effectiveOverchannel(state),
 			mana: grid.factor,
 			apprentice: apprentices(state).factor,
 			apprenticeSpeed: 1,
@@ -46,9 +47,17 @@ export const tick = (state: State, phase: Phase): void => {
 	// Supplied mana: base + Attuners + Collectors (GDD 3.3).
 	run.produced[MANA] = (run.produced[MANA] ?? 0) + baseMana * dt + lines.made;
 	advanceRecruits(state, dt);
+	// Downtime and spark pauses end on tick boundaries, offline as online.
+	for (const b of run.buildings) {
+		b.pause = Math.max(0, b.pause - dt);
+		b.spark = Math.max(0, b.spark - dt);
+	}
+	// After the timers, so a spark pauses for exactly Spark pause ticks.
+	advanceSurge(state, dt, phase);
 	run.elapsed += dt;
 	if (atLeast(run.elapsed, cycleS)) run.milestones.clockCycle = true;
 	updateUnlocks(state);
+	return lines.lines;
 };
 
 // Advances `state` in place to the last whole tick before `now`. Returns ms
@@ -71,3 +80,23 @@ export const step = (
 	}
 	return { simulated: (ticks - skipped) * TICK, skipped: skipped * TICK };
 };
+
+// Per-second change of one real tick on a copy, so views match what the tower
+// will do (shortages, pauses, caps), with that tick's lines. `state` is untouched.
+export const nextTick = (state: State) => {
+	const copy = structuredClone(state);
+	const lines = tick(copy, phaseAt(copy.time));
+	const delta = (after: Counts, before: Counts) => {
+		const out: Counts = {};
+		for (const k of new Set([...Object.keys(after), ...Object.keys(before)]))
+			out[k] = ((after[k] ?? 0) - (before[k] ?? 0)) / TICK_S;
+		return out;
+	};
+	return {
+		lines,
+		made: delta(copy.run.produced, state.run.produced),
+		net: delta(copy.run.stock, state.run.stock),
+	};
+};
+
+export type NextTick = ReturnType<typeof nextTick>;

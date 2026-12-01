@@ -35,8 +35,50 @@ export const multipliers = (bonuses: Bonus[]): Multipliers => {
 
 const NO_BONUS: Multipliers = multipliers([]);
 
-// Seam: M4/M5 add runes, upgrades, meals and foremen.
-export const bonusesFor = (_state: State, _building: Building): Bonus[] => [];
+// Upgrade effects named in code; a test asserts each exists in the Upgrades tab.
+export const SPEED = "Speed";
+export const MANA_OUTPUT = "Mana output";
+export const STORAGE_CAP = "Storage cap";
+
+// An upgrade's target names a building exactly or with "s" or "es".
+export const targetOf = (target: string): string | undefined =>
+	balance.buildings.find((b) =>
+		[b.building, `${b.building}s`, `${b.building}es`].includes(target),
+	)?.building;
+
+const upgradeTargets = balance.upgrades.map((u) => ({
+	...u,
+	building: targetOf(u.target),
+}));
+
+// Σ level × perLevel of the upgrades with this effect (on this building, if given).
+export const upgradeBonus = (
+	state: State,
+	effect: string,
+	building?: string,
+): number => {
+	let sum = 0;
+	for (const u of upgradeTargets)
+		if (
+			u.effect === effect &&
+			(building === undefined || u.building === building)
+		)
+			sum += (state.run.upgrades[u.upgrade] ?? 0) * u.perLevel;
+	return sum;
+};
+
+const outputOf = new Map(balance.recipes.map((r) => [r.recipe, r.output]));
+
+// Upgrades: speed for the target building, output on its Mana lines (GDD 5.6).
+// Seam: M5/M6 add runes, meals and foremen.
+export const bonusesFor = (state: State, building: Building): Bonus[] => {
+	const speed = upgradeBonus(state, SPEED, building.type);
+	const output =
+		building.recipe !== null && outputOf.get(building.recipe) === MANA
+			? upgradeBonus(state, MANA_OUTPUT, building.type)
+			: 0;
+	return speed || output ? [{ speed, output }] : [];
+};
 
 // Per building: cycles/s, mana draw (mana/s) and output per cycle. Speed bonuses
 // leave draw alone (GDD 3.6); an apprentice shortage lowers it with speed. The
@@ -59,9 +101,10 @@ const staffed = new Set(
 
 const caps = new Map(balance.resources.map((r) => [r.resource, r.storageCap]));
 
-// Seam: M4 adds Bigger stores. Unknown resources have no cap.
-export const cap = (_state: State, resource: string): number =>
-	caps.get(resource) ?? Number.POSITIVE_INFINITY;
+// Bigger stores scales every cap. Unknown resources have no cap.
+export const cap = (state: State, resource: string): number =>
+	(caps.get(resource) ?? Number.POSITIVE_INFINITY) *
+	(1 + upgradeBonus(state, STORAGE_CAP));
 
 const room = (state: State, resource: string) => {
 	const c = cap(state, resource);
@@ -83,19 +126,35 @@ const count = (state: State, resource: string, qty: number) => {
 	state.run.produced[resource] = (state.run.produced[resource] ?? 0) + qty;
 };
 
-// Runs every non-Idle building for dt s, recipes in Recipes-tab order, so a
+// A building runs when not Idle, not paused by downtime or a spark, and (for
+// Starlight Collectors) in a starlight phase.
+export const runs = (
+	b: Building,
+	starlight: boolean,
+): b is Building & { recipe: string } =>
+	b.recipe !== null &&
+	b.pause <= 0 &&
+	b.spark <= 0 &&
+	(starlight || b.type !== STARLIGHT_COLLECTOR);
+
+// Runs every non-Idle building not paused by downtime or a spark for dt s, recipes in Recipes-tab order, so a
 // line sees what earlier lines made this tick. Each line runs at the share its
 // inputs in stock and the room under its main output's cap allow. Lines with
 // output "Mana" feed the grid: their mana is returned, not stored or counted.
-// Returns mana made and mana drawn (mana/s × uptime) for the grid (Task 11).
+// Returns mana made and mana drawn (mana/s × uptime) for the grid (Task 11),
+// and each running recipe's uptime (its share) and what limited it.
+export type Line = {
+	recipe: string;
+	uptime: number;
+	limit: string | null; // an input resource, "cap" (its output's) or null
+};
 export const runLines = (state: State, dt: number, f: Factors) => {
-	const flow = { made: 0, drawn: 0 };
+	const flow = { made: 0, drawn: 0, lines: [] as Line[] };
 	const unstaffed = { ...f, apprentice: 1 };
 	// One pass over buildings, grouped by recipe in instance order.
 	const byRecipe = new Map<string, Building[]>();
 	for (const b of state.run.buildings) {
-		if (b.recipe === null) continue;
-		if (b.type === STARLIGHT_COLLECTOR && !f.starlight) continue;
+		if (!runs(b, f.starlight)) continue;
 		const list = byRecipe.get(b.recipe);
 		if (list) list.push(b);
 		else byRecipe.set(b.recipe, [b]);
@@ -119,13 +178,17 @@ export const runLines = (state: State, dt: number, f: Factors) => {
 		}
 		if (!(cycles > 0)) continue;
 		let share = 1;
-		for (const i of r.inputs)
-			share = Math.min(
-				share,
-				(state.run.stock[i.resource] ?? 0) / (i.qty * cycles),
-			);
+		let limit: string | null = null;
+		for (const i of r.inputs) {
+			const s = (state.run.stock[i.resource] ?? 0) / (i.qty * cycles);
+			if (s < share) [share, limit] = [s, i.resource];
+		}
 		const mana = r.output === MANA;
-		if (!mana) share = Math.min(share, room(state, r.output) / out);
+		if (!mana) {
+			const s = room(state, r.output) / out;
+			if (s < share) [share, limit] = [s, "cap"];
+		}
+		flow.lines.push({ recipe: r.recipe, uptime: Math.max(0, share), limit });
 		if (!(share > 0)) continue;
 		spend(
 			state.run.stock,

@@ -12,6 +12,7 @@ import {
 } from "./save.ts";
 import {
 	MAX_BUILDINGS,
+	MAX_FLOORS,
 	newGame,
 	SAVE_VERSION,
 	type State,
@@ -24,6 +25,21 @@ const recipe = balance.recipes[0];
 const otherRecipe = balance.recipes.find((r) => r.building !== recipe.building);
 const resource = balance.resources[0].resource;
 const upgrade = balance.upgrades[0].upgrade;
+const steadyHands = balance.upgrades.find((u) => u.upgrade === "Steady hands");
+if (!steadyHands) throw new Error("Upgrades: no Steady hands");
+const g = balance.globals;
+const spaceOf = (type: string) =>
+	balance.buildings.find((b) => b.building === type)?.space ?? 0;
+const floor = spaceOf(recipe.building) === 0 ? 0 : 1;
+const CRUCIBLE = "Crucible";
+const DRILL = "Star Drill";
+const placed = (type: string, at: number) => ({
+	type,
+	recipe: null,
+	floor: at,
+	pause: 0,
+	spark: 0,
+});
 
 const populated = (): State => {
 	const state = newGame(1_700_000_000_000);
@@ -31,9 +47,12 @@ const populated = (): State => {
 	state.run.elapsed = 1234;
 	state.run.stock[resource] = 12.5;
 	state.run.buildings.push(
-		{ type: recipe.building, recipe: recipe.recipe },
-		{ type: recipe.building, recipe: null },
+		{ type: recipe.building, recipe: recipe.recipe, floor, pause: 5, spark: 0 },
+		{ type: recipe.building, recipe: null, floor, pause: 0, spark: 2 },
 	);
+	state.run.floors = ["Terrace", ""];
+	state.run.surge = 42.5;
+	state.run.sparks = 3;
 	state.run.upgrades[upgrade] = 2;
 	state.run.produced[resource] = 40.25;
 	state.run.produced.Mana = 300;
@@ -63,6 +82,16 @@ describe("save round trip", () => {
 	it.each([
 		["new game", () => newGame(0)],
 		["populated", populated],
+		[
+			"the v2 two-floor fixture",
+			() =>
+				JSON.parse(
+					readFileSync(
+						new URL("./saves/v2-two-floors.json", import.meta.url),
+						"utf8",
+					),
+				) as State,
+		],
 	])("%s survives saveToString and exportSave", (_, make) => {
 		const state = make();
 		expect(loadSave(saveToString(state))).toEqual({ ok: true, state });
@@ -176,6 +205,12 @@ describe("loadSave rejects hostile input without throwing", () => {
 				r.run.buildings = [
 					{ type: recipe.building, recipe: otherRecipe?.recipe },
 				];
+			},
+		],
+		[
+			"inert building with a recipe",
+			(r) => {
+				r.run.buildings = [{ ...placed("Composter", 1), recipe: "Rich soil" }];
 			},
 		],
 		[
@@ -304,6 +339,28 @@ describe("loadSave rejects hostile input without throwing", () => {
 		if (!result.ok) expect(result.error.length).toBeLessThanOrEqual(400);
 	});
 
+	it("clamps an upgrade level over its maxLevel to maxLevel", () => {
+		const text = tampered((r) =>
+			Object.assign(r.run.upgrades as object, {
+				[steadyHands.upgrade]: steadyHands.maxLevel + 1,
+			}),
+		);
+		const result = loadSave(text);
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.upgrades[steadyHands.upgrade]).toBe(
+			steadyHands.maxLevel,
+		);
+	});
+
+	it("accepts an upgrade at exactly its maxLevel", () => {
+		const text = tampered((r) =>
+			Object.assign(r.run.upgrades as object, {
+				[steadyHands.upgrade]: steadyHands.maxLevel,
+			}),
+		);
+		expect(loadSave(text).ok).toBe(true);
+	});
+
 	it("rejects an extra top-level field", () => {
 		const raw = JSON.parse(saveToString(newGame(0)));
 		raw.extra = 1;
@@ -399,60 +456,76 @@ describe("save versions (GDD 11.3)", () => {
 		},
 	);
 
-	// Synthetic v0 shape: the same save before `recruited` existed.
-	const v0 = () => {
+	it.each(fixtures)(
+		"%s still saves to a loadable string after 60 s of play",
+		(file) => {
+			const result = loadSave(readFileSync(new URL(file, savesDir), "utf8"));
+			if (!result.ok) throw new Error(result.error);
+			step(result.state, result.state.time + 60_000);
+			const again = loadSave(saveToString(result.state));
+			if (!again.ok) throw new Error(again.error);
+		},
+	);
+
+	// Synthetic previous shape: the same save before `recruited` existed.
+	const PREV = SAVE_VERSION - 1;
+	const older = (version = PREV) => {
 		const raw = JSON.parse(saveToString(populated()));
-		raw.version = 0;
+		raw.version = version;
 		delete raw.run.recruited;
 		return raw;
 	};
-	const v0to1 = (raw: unknown) => {
+	const addRecruited = (raw: unknown) => {
 		const r = raw as { version: number; run: Record<string, unknown> };
-		return { ...r, version: 1, run: { ...r.run, recruited: 1 } };
+		return { ...r, version: SAVE_VERSION, run: { ...r.run, recruited: 1 } };
 	};
 
 	it("migrate runs each step in version order", () => {
 		const order: number[] = [];
 		const steps = {
-			0: (raw: unknown) => {
-				order.push(0);
+			[PREV]: (raw: unknown) => {
+				order.push(PREV);
 				return raw;
 			},
 		};
-		migrate({ version: 0 }, steps);
+		migrate({ version: PREV }, steps);
 		migrate({ version: SAVE_VERSION }, steps);
-		expect(order).toEqual([0]);
+		expect(order).toEqual([PREV]);
 	});
 
 	it("migrate chains steps oldest first, each fed the previous output", () => {
 		const order: number[] = [];
-		const fromA = { version: 0, by: "a" };
+		const fromA = { version: PREV, by: "a" };
 		let bGot: unknown;
 		const steps = {
-			[-1]: () => {
-				order.push(-1);
+			[PREV - 1]: () => {
+				order.push(PREV - 1);
 				return fromA;
 			},
-			0: (raw: unknown) => {
-				order.push(0);
+			[PREV]: (raw: unknown) => {
+				order.push(PREV);
 				bGot = raw;
-				return { version: 1 };
+				return { version: SAVE_VERSION };
 			},
 		};
-		expect(migrate({ version: -1 }, steps)).toEqual({ version: 1 });
-		expect(order).toEqual([-1, 0]);
+		expect(migrate({ version: PREV - 1 }, steps)).toEqual({
+			version: SAVE_VERSION,
+		});
+		expect(order).toEqual([PREV - 1, PREV]);
 		expect(bGot).toBe(fromA);
 	});
 
 	it("loads an old save through an injected migration", () => {
-		expect(loadSave(JSON.stringify(v0()), { 0: v0to1 })).toEqual({
-			ok: true,
-			state: populated(),
-		});
+		expect(loadSave(JSON.stringify(older()), { [PREV]: addRecruited })).toEqual(
+			{
+				ok: true,
+				state: populated(),
+			},
+		);
 	});
 
 	it("rejects an old save with no migration for its version", () => {
-		expectRejected(JSON.stringify(v0()));
+		expectRejected(JSON.stringify(older(0)));
 	});
 
 	it.each([
@@ -462,10 +535,10 @@ describe("save versions (GDD 11.3)", () => {
 				throw new Error("boom");
 			},
 		],
-		["yields invalid state", () => ({ version: 1 })],
+		["yields invalid state", () => ({ version: SAVE_VERSION })],
 		["forgets to bump the version", (raw: unknown) => raw],
 	])("rejects when the migration %s", (_, step) => {
-		const result = loadSave(JSON.stringify(v0()), { 0: step });
+		const result = loadSave(JSON.stringify(older()), { [PREV]: step });
 		expect(result.ok).toBe(false);
 	});
 
@@ -478,5 +551,224 @@ describe("save versions (GDD 11.3)", () => {
 		const raw = JSON.parse(saveToString(newGame(0)));
 		raw.version = version;
 		expectRejected(JSON.stringify(raw));
+	});
+});
+
+describe("v1 to v2 migration (GDD 4.1, 11.3)", () => {
+	const savesDir = new URL("./saves/", import.meta.url);
+	const v1Files = readdirSync(savesDir).filter((f) => f.startsWith("v1-"));
+	const floorSpace = (i: number) =>
+		i === 1
+			? balance.globals["Starting floor space"].value
+			: (balance.buildings.find((b) => b.building === "Tower floor")
+					?.provides ?? 0);
+
+	it.each(v1Files)("packs %s onto floors, keeping type and recipe", (file) => {
+		const raw = JSON.parse(readFileSync(new URL(file, savesDir), "utf8"));
+		const result = loadSave(JSON.stringify(raw));
+		if (!result.ok) throw new Error(result.error);
+		const { run } = result.state;
+		expect(
+			run.buildings.map((b) => ({ type: b.type, recipe: b.recipe })),
+		).toEqual(raw.run.buildings);
+		expect(run.floors.length).toBeGreaterThanOrEqual(1);
+		expect(run.floors.every((n) => n === "")).toBe(true);
+		for (const b of run.buildings) {
+			expect(b.floor === 0, b.type).toBe(spaceOf(b.type) === 0);
+			expect([b.pause, b.spark]).toEqual([0, 0]);
+		}
+		run.floors.forEach((_, i) => {
+			const used = run.buildings
+				.filter((b) => b.floor === i + 1)
+				.reduce((sum, b) => sum + spaceOf(b.type), 0);
+			expect(used).toBeLessThanOrEqual(floorSpace(i + 1));
+		});
+		expect([run.surge, run.sparks]).toEqual([0, 0]);
+	});
+
+	it("adds free floors when floor 1 is too small, so nothing is lost", () => {
+		const raw = JSON.parse(saveToString(newGame(0)));
+		raw.version = 1;
+		raw.run.buildings = [
+			{ type: DRILL, recipe: null },
+			...Array.from({ length: floorSpace(1) + 2 }, () => ({
+				type: CRUCIBLE,
+				recipe: null,
+			})),
+		];
+		delete raw.run.floors;
+		delete raw.run.surge;
+		delete raw.run.sparks;
+		const result = loadSave(JSON.stringify(raw));
+		if (!result.ok) throw new Error(result.error);
+		const { run } = result.state;
+		expect(run.floors).toEqual(["", ""]);
+		expect(run.buildings.map((b) => b.floor)).toEqual([
+			0,
+			...Array(floorSpace(1)).fill(1),
+			2,
+			2,
+		]);
+	});
+
+	it("clears the recipe of an inert building, keeping type and floor", () => {
+		const raw = JSON.parse(
+			readFileSync(new URL("v1-new-game.json", savesDir), "utf8"),
+		);
+		raw.run.buildings.push({ type: "Composter", recipe: "Rich soil" });
+		const result = loadSave(JSON.stringify(raw));
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.buildings.at(-1)).toMatchObject({
+			type: "Composter",
+			recipe: null,
+			floor: 1,
+		});
+	});
+
+	it("leaves a malformed v1 save for the schema to reject", () => {
+		const raw = JSON.parse(saveToString(newGame(0)));
+		raw.version = 1;
+		raw.run.buildings = "nope";
+		expectRejected(JSON.stringify(raw));
+		expectRejected(JSON.stringify({ version: 1, run: null }));
+	});
+});
+
+describe("v2 floor bounds (GDD 4.1)", () => {
+	it.each([
+		[
+			"a building on a floor that does not exist",
+			(r) => {
+				r.run.buildings = [placed(CRUCIBLE, 3)];
+			},
+		],
+		[
+			"a non-integer floor",
+			(r) => {
+				r.run.buildings = [placed(CRUCIBLE, 0.5)];
+			},
+		],
+		[
+			"a Crucible on floor 0",
+			(r) => {
+				r.run.buildings = [placed(CRUCIBLE, 0)];
+			},
+		],
+		[
+			"a drill on floor 1",
+			(r) => {
+				r.run.buildings = [placed(DRILL, 1)];
+			},
+		],
+		[
+			"more space on a floor than it has",
+			(r) => {
+				r.run.buildings = Array.from(
+					{ length: balance.globals["Starting floor space"].value + 1 },
+					() => placed(CRUCIBLE, 1),
+				);
+			},
+		],
+		[
+			"a floor name over 24 characters",
+			(r) => {
+				r.run.floors = ["x".repeat(25), ""];
+			},
+		],
+		[
+			"no floors",
+			(r) => {
+				r.run.floors = [];
+				r.run.buildings = [];
+			},
+		],
+		[
+			"more than MAX_FLOORS floors",
+			(r) => {
+				r.run.floors = Array(MAX_FLOORS + 1).fill("");
+			},
+		],
+		[
+			"a negative pause",
+			(r) => {
+				r.run.buildings = [{ ...placed(CRUCIBLE, 1), pause: -1 }];
+			},
+		],
+		[
+			"a negative surge",
+			(r) => {
+				r.run.surge = -1;
+			},
+		],
+		[
+			"non-integer sparks",
+			(r) => {
+				r.run.sparks = 0.5;
+			},
+		],
+	] satisfies [string, (raw: { run: Record<string, unknown> }) => void][])(
+		"rejects %s",
+		(_, edit) => expectRejected(tampered(edit)),
+	);
+
+	it("accepts a full floor and a 24-character name", () => {
+		const text = tampered((r) => {
+			r.run.floors = ["x".repeat(24)];
+			r.run.buildings = Array.from(
+				{ length: balance.globals["Starting floor space"].value },
+				() => placed(CRUCIBLE, 1),
+			);
+		});
+		expect(loadSave(text).ok).toBe(true);
+	});
+
+	const downtime = g["Switch or move downtime"].value;
+	const sparkPause = g["Spark pause"].value;
+	const meter = g["Surge meter size"].value;
+	const timers = (pause: number, spark: number, surge: number) =>
+		tampered((r) => {
+			r.run.buildings = [{ ...placed(CRUCIBLE, 1), pause, spark }];
+			r.run.surge = surge;
+		});
+
+	it.each([
+		["just over their maxima", downtime + 1, sparkPause + 1, meter + 1],
+		["at 1e300", 1e300, 1e300, 1e300],
+	])("clamps timers %s to the maxima", (_, pause, spark, surge) => {
+		const result = loadSave(timers(pause, spark, surge));
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.buildings[0]).toMatchObject({
+			pause: downtime,
+			spark: sparkPause,
+		});
+		expect(result.state.run.surge).toBe(meter);
+	});
+
+	it("accepts timers at exactly their maxima", () => {
+		const result = loadSave(timers(downtime, sparkPause, meter));
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.buildings[0]).toMatchObject({
+			pause: downtime,
+			spark: sparkPause,
+		});
+		expect(result.state.run.surge).toBe(meter);
+	});
+
+	it("loads more Docks than Max Docks as they are (nothing is lost)", () => {
+		const text = tampered((r) => {
+			r.run.buildings = Array.from({ length: g["Max Docks"].value + 1 }, () =>
+				placed("Dock", 1),
+			);
+		});
+		const result = loadSave(text);
+		if (!result.ok) throw new Error(result.error);
+		expect(result.state.run.buildings).toHaveLength(g["Max Docks"].value + 1);
+	});
+
+	it("accepts an inert building with no recipe", () => {
+		const text = tampered((r) => {
+			r.run.buildings = [placed("Composter", 1)];
+		});
+		expect(loadSave(text).ok).toBe(true);
 	});
 });
